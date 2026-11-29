@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: voice2ward-postgres
+    environment:
+      - POSTGRES_USER=voice2ward
+      - POSTGRES_PASSWORD=voice2ward
+      - POSTGRES_DB=voice2ward
+    volumes:
+      - voice2ward_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voice2ward -d voice2ward"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: voice2ward-app
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATABASE_URL=postgres://voice2ward:voice2ward@db:5432/voice2ward
+      - JWT_SECRET=${JWT_SECRET:-}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - WISPR_API_KEY=${WISPR_API_KEY:-}
+      - GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY:-}
+    volumes:
+      - voice2ward_data:/app/server/data
+    restart: unless-stopped
+
+volumes:
+  voice2ward_pgdata:
+  voice2ward_data:

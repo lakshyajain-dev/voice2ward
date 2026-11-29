@@ -1,0 +1,127 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --v2w-bg: #FAF6F0;
+  --v2w-surface: #F3ECE1;
+  --v2w-card: #FFFFFF;
+  --v2w-border: #E3D7C7;
+  --v2w-text: #2B1D14;
+  --v2w-muted: #6E5749;
+  --v2w-accent: #B8432E;
+  --v2w-accent-hover: #9C3522;
+  --v2w-highlight: #D99B26;
+  --v2w-success: #4A6B46;
+  --v2w-bezel-shadow: 0 32px 80px -20px rgba(43, 29, 20, 0.24), 0 8px 24px -8px rgba(43, 29, 20, 0.12);
+}
+
+.dark {
+  --v2w-bg: #16100C;
+  --v2w-surface: #231A14;
+  --v2w-card: #2D221B;
+  --v2w-border: #423328;
+  --v2w-text: #F7F0E6;
+  --v2w-muted: #C2AC99;
+  --v2w-accent: #DF5A42;
+  --v2w-accent-hover: #F06C54;
+  --v2w-highlight: #F0B43C;
+  --v2w-success: #6E9C67;
+  --v2w-bezel-shadow: 0 36px 90px -20px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(240, 180, 60, 0.1);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--v2w-bg);
+    color: var(--v2w-text);
+    font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+    transition: background-color 240ms cubic-bezier(0.16, 1, 0.3, 1), color 240ms cubic-bezier(0.16, 1, 0.3, 1);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .font-display {
+    font-family: 'Fraunces', 'Noto Sans Devanagari', Georgia, serif;
+  }
+
+  .font-mono-data {
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* 3D Perspective & Card Flip Utilities */
+.v2w-perspective {
+  perspective: 1200px;
+}
+
+.v2w-preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.v2w-backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.v2w-rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* Warm Architectural Desktop Backdrop */
+.v2w-desktop-backdrop {
+  background-color: var(--v2w-bg);
+  background-image:
+    radial-gradient(circle at 18% 20%, rgba(217, 155, 38, 0.11), transparent 44%),
+    radial-gradient(circle at 84% 78%, rgba(184, 67, 46, 0.09), transparent 46%);
+}
+
+.dark .v2w-desktop-backdrop {
+  background-image:
+    radial-gradient(circle at 18% 20%, rgba(240, 180, 60, 0.09), transparent 46%),
+    radial-gradient(circle at 84% 78%, rgba(223, 90, 66, 0.1), transparent 48%);
+}
+
+/* CSS 3D Orb Fallback Animation (when WebGL is unavailable) */
+@keyframes v2wOrbFloat {
+  0%, 100% {
+    transform: translateY(0px) rotateX(12deg) rotateY(-12deg) scale(1);
+  }
+  50% {
+    transform: translateY(-6px) rotateX(-8deg) rotateY(16deg) scale(1.03);
+  }
+}
+
+@keyframes v2wRingSpin {
+  0% {
+    transform: rotateX(68deg) rotateZ(0deg);
+  }
+  100% {
+    transform: rotateX(68deg) rotateZ(360deg);
+  }
+}
+
+.v2w-orb-fallback {
+  animation: v2wOrbFloat 4.5s ease-in-out infinite;
+}
+
+.v2w-ring-spin {
+  animation: v2wRingSpin 9s linear infinite;
+}
+
+/* Leaflet map warm framing */
+.leaflet-container {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  z-index: 10;
+}
+
+.dark .leaflet-tile-pane {
+  filter: brightness(0.82) contrast(1.06) sepia(0.18) hue-rotate(-10deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2w-orb-fallback,
+  .v2w-ring-spin {
+    animation: none !important;
+  }
+}

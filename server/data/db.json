@@ -1,0 +1,419 @@
+{
+  "version": 1,
+  "users": [
+    {
+      "id": "usr_demo_citizen_01",
+      "identifier": "demo@voice2ward.in",
+      "email": "demo@voice2ward.in",
+      "phone": "+91 98104 52190",
+      "passwordHash": "$2b$10$uf773BVvRajCtZWlS5tLeO6tU.bxJ6f1FZbNHQ8y9v8BGuir.eq.O",
+      "isDemo": true,
+      "createdAt": "2026-11-11T08:15:47.067Z",
+      "profile": {
+        "fullName": "Aarav Sharma",
+        "age": 34,
+        "phone": "+91 98104 52190",
+        "location": {
+          "formattedAddress": "Sector 5, Near Hanuman Mandir, Indiranagar, Bengaluru 560038",
+          "ward": "Ward 12 — Indiranagar",
+          "locality": "Sector 5, Mandir Wali Gali",
+          "city": "Bengaluru",
+          "pincode": "560038",
+          "coordinates": {
+            "lat": 12.9784,
+            "lng": 77.6408
+          },
+          "source": "gps"
+        },
+        "profileCompleted": true,
+        "profileSkipped": false
+      }
+    },
+    {
+      "id": "usr_d5578fb87293",
+      "identifier": "judge1795940202155@voice2ward.in",
+      "email": "judge1795940202155@voice2ward.in",
+      "passwordHash": "$2b$10$wLIGJNmPImUDO0sEh5BT0uObIgiEL7Zb4Ylnv0JiLzGz5Qujr6OZS",
+      "createdAt": "2026-11-29T08:16:42.405Z",
+      "profile": {
+        "fullName": "",
+        "age": null,
+        "phone": "",
+        "location": null,
+        "profileCompleted": false,
+        "profileSkipped": true
+      }
+    }
+  ],
+  "grievances": [
+    {
+      "id": "grv_8be0f4da49ca",
+      "trackingId": "V2W-2026-4752",
+      "userId": "usr_d5578fb87293",
+      "createdAt": "2026-11-29T08:16:58.030Z",
+      "updatedAt": "2026-11-29T08:17:01.060Z",
+      "escalationDate": "2026-12-06T08:16:58.030Z",
+      "status": "Authority Acknowledged",
+      "rawTranscript": "Bhaiya subah se light nahi aa rahi, gali ka transformer udd gaya hai, bachche aur bujurg pareshan hain.",
+      "cleanedTranscript": "Subah se light nahi aa rahi, gali ka transformer udd gaya hai, bachche aur bujurg pareshan hain.",
+      "cleanupNotes": [
+        "Removed conversational address fillers"
+      ],
+      "citizenName": "Concerned Citizen",
+      "citizenPhone": "",
+      "category": "Electricity",
+      "department": "Electricity DISCOM",
+      "authorityEndpoint": "https://grievance.discom.gov.in/api/v1/outages",
+      "location": "Central Market Road, Lajpat Nagar, Ward 144",
+      "ward": "Ward 144 — Lajpat Nagar",
+      "landmark": "Lajpat Nagar II",
+      "gpsCoordinates": {
+        "lat": 28.5677,
+        "lng": 77.2433
+      },
+      "duration": "Since this morning",
+      "urgency": "High",
+      "cleanedSummaryEn": "Tripped/damaged locality transformer causing power outage at Central Market Road, Lajpat Nagar, Ward 144 for Since this morning, affecting families and seniors.",
+      "cleanedSummaryHi": "Central Market Road, Lajpat Nagar, Ward 144 में (Since this morning से) ट्रांसफार्मर खराब होने के कारण बिजली आपूर्ति बाधित है, जिससे परिवार और बुजुर्ग प्रभावित हैं।",
+      "formalLetterEn": "Date: 29 November 2026\n\nTo,\nThe Executive Engineer (Distribution),\nElectricity DISCOM, Ward 144\n\nSubject: Urgent Civic Grievance regarding Electricity at Central Market Road, Lajpat Nagar, Ward 144\n\nRespected Sir/Madam,\n\nI am writing to respectfully bring to your attention a civic issue affecting residents at Central Market Road, Lajpat Nagar, Ward 144 (Landmark: Central Market Road).\n\nTripped/damaged locality transformer causing power outage at Central Market Road, Lajpat Nagar, Ward 144 for Since this morning, affecting families and seniors. This issue has persisted (Since this morning) and is causing significant inconvenience to local residents, children, and senior citizens.\n\nI kindly request your department to inspect the site at the earliest, assign a ward field team, and resolve this grievance within the stipulated service timeline.\n\nCitizen Details:\nName: Concerned Citizen\nLocation: Central Market Road, Lajpat Nagar, Ward 144\nGPS Coordinates: 28.5677° N, 77.2433° E\nPriority Level: High\n\nThank you for your prompt attention and public service.\n\nSincerely,\nConcerned Citizen",
+      "formalLetterHi": "दिनांक: 29 नवंबर 2026\n\nसेवा में,\nअधिशासी अभियंता (विद्युत वितरण),\nविद्युत वितरण कंपनी (Electricity DISCOM), Ward 144\n\nविषय: Central Market Road, Lajpat Nagar, Ward 144 में Electricity से संबंधित नागरिक शिकायत।\n\nमहोदय/महोदया,\n\nसविनय निवेदन है कि Central Market Road, Lajpat Nagar, Ward 144 (समीप: Central Market Road) में स्थानीय निवासियों को एक गंभीर नागरिक समस्या का सामना करना पड़ रहा है।\n\nCentral Market Road, Lajpat Nagar, Ward 144 में (Since this morning से) ट्रांसफार्मर खराब होने के कारण बिजली आपूर्ति बाधित है, जिससे परिवार और बुजुर्ग प्रभावित हैं। इस स्थिति के कारण स्थानीय परिवारों, बच्चों और वरिष्ठ नागरिकों को अत्यधिक असुविधा हो रही है।\n\nअतः आपसे विनम्र अनुरोध है कि शीघ्र ही संबंधित वार्ड अधिकारी एवं तकनीकी टीम को भेजकर इस समस्या का स्थायी समाधान सुनिश्चित किया जाए।\n\nनागरिक विवरण:\nनाम: Concerned Citizen\nस्थान: Central Market Road, Lajpat Nagar, Ward 144\nGPS निर्देशांक: 28.5677, 77.2433\nप्राथमिकता: उच्च (अत्यावश्यक)\n\nआपके त्वरित सहयोग के लिए धन्यवाद।\n\nभवदीय,\nConcerned Citizen",
+      "engineUsed": "local-civic-nlp",
+      "voiceTierUsed": "Demo Voice Simulator",
+      "timeline": [
+        {
+          "status": "Submitted",
+          "timestamp": "2026-11-29T08:16:58.030Z",
+          "note_en": "Dispatched directly to Electricity DISCOM gateway (Ref: DC-WARD1-2022).",
+          "note_hi": "शिकायत सीधे Electricity DISCOM सर्वर पर भेज दी गई है (संदर्भ: DC-WARD1-2022)।",
+          "actor": "Voice2Ward Gateway"
+        },
+        {
+          "status": "Authority Acknowledged",
+          "timestamp": "2026-11-29T08:17:01.060Z",
+          "note_en": "Acknowledged by Electricity DISCOM Control Desk (Ref: DC-WARD1-2022).",
+          "note_hi": "Electricity DISCOM नियंत्रण कक्ष द्वारा शिकायत स्वीकार की गई (संदर्भ: DC-WARD1-2022)।",
+          "actor": "Electricity DISCOM"
+        }
+      ],
+      "dispatchLog": {
+        "endpoint": "https://grievance.discom.gov.in/api/v1/outages",
+        "method": "POST",
+        "dispatchedAt": "2026-11-29T08:16:58.030Z",
+        "httpStatus": 201,
+        "authorityRefCode": "DC-WARD1-2022",
+        "assignedOfficer": "AE Vikram Singh (DISCOM)",
+        "expectedSlaHours": 12,
+        "requestPayload": {
+          "trackingId": "V2W-2026-4752",
+          "submittedAt": "2026-11-29T08:16:58.030Z",
+          "department": "Electricity DISCOM",
+          "category": "Electricity",
+          "urgency": "High",
+          "citizen": {
+            "name": "Concerned Citizen",
+            "phone": "Not provided"
+          },
+          "location": {
+            "address": "Central Market Road, Lajpat Nagar, Ward 144",
+            "ward": "Ward 144 — Lajpat Nagar",
+            "landmark": "Lajpat Nagar II",
+            "gps": {
+              "lat": 28.5677,
+              "lng": 77.2433
+            }
+          },
+          "summary": {
+            "en": "Tripped/damaged locality transformer causing power outage at Central Market Road, Lajpat Nagar, Ward 144 for Since this morning, affecting families and seniors.",
+            "hi": "Central Market Road, Lajpat Nagar, Ward 144 में (Since this morning से) ट्रांसफार्मर खराब होने के कारण बिजली आपूर्ति बाधित है, जिससे परिवार और बुजुर्ग प्रभावित हैं।"
+          },
+          "formalLetterEn": "Date: 29 November 2026\n\nTo,\nThe Executive Engineer (Distribution),\nElectricity DISCOM, Ward 144\n\nSubject: Urgent Civic Grievance regarding Electricity at Central Market Road, Lajpat Nagar, Ward 144\n\nRespected Sir/Madam,\n\nI am writing to respectfully bring to your attention a civic issue affecting residents at Central Market Road, Lajpat Nagar, Ward 144 (Landmark: Central Market Road).\n\nTripped/damaged locality transformer causing power outage at Central Market Road, Lajpat Nagar, Ward 144 for Since this morning, affecting families and seniors. This issue has persisted (Since this morning) and is causing significant inconvenience to local residents, children, and senior citizens.\n\nI kindly request your department to inspect the site at the earliest, assign a ward field team, and resolve this grievance within the stipulated service timeline.\n\nCitizen Details:\nName: Concerned Citizen\nLocation: Central Market Road, Lajpat Nagar, Ward 144\nGPS Coordinates: 28.5677° N, 77.2433° E\nPriority Level: High\n\nThank you for your prompt attention and public service.\n\nSincerely,\nConcerned Citizen",
+          "formalLetterHi": "दिनांक: 29 नवंबर 2026\n\nसेवा में,\nअधिशासी अभियंता (विद्युत वितरण),\nविद्युत वितरण कंपनी (Electricity DISCOM), Ward 144\n\nविषय: Central Market Road, Lajpat Nagar, Ward 144 में Electricity से संबंधित नागरिक शिकायत।\n\nमहोदय/महोदया,\n\nसविनय निवेदन है कि Central Market Road, Lajpat Nagar, Ward 144 (समीप: Central Market Road) में स्थानीय निवासियों को एक गंभीर नागरिक समस्या का सामना करना पड़ रहा है।\n\nCentral Market Road, Lajpat Nagar, Ward 144 में (Since this morning से) ट्रांसफार्मर खराब होने के कारण बिजली आपूर्ति बाधित है, जिससे परिवार और बुजुर्ग प्रभावित हैं। इस स्थिति के कारण स्थानीय परिवारों, बच्चों और वरिष्ठ नागरिकों को अत्यधिक असुविधा हो रही है।\n\nअतः आपसे विनम्र अनुरोध है कि शीघ्र ही संबंधित वार्ड अधिकारी एवं तकनीकी टीम को भेजकर इस समस्या का स्थायी समाधान सुनिश्चित किया जाए।\n\nनागरिक विवरण:\nनाम: Concerned Citizen\nस्थान: Central Market Road, Lajpat Nagar, Ward 144\nGPS निर्देशांक: 28.5677, 77.2433\nप्राथमिकता: उच्च (अत्यावश्यक)\n\nआपके त्वरित सहयोग के लिए धन्यवाद।\n\nभवदीय,\nConcerned Citizen"
+        },
+        "responseBody": {
+          "status": "accepted",
+          "httpCode": 201,
+          "authorityRefCode": "DC-WARD1-2022",
+          "assignedOfficer": "AE Vikram Singh (DISCOM)",
+          "expectedSlaHours": 12,
+          "escalationScheduledFor": "2026-12-06T08:16:58.030Z",
+          "acknowledgedAt": "2026-11-29T08:16:58.030Z",
+          "message": "Grievance V2W-2026-4752 queued on Electricity DISCOM portal."
+        }
+      }
+    },
+    {
+      "id": "grv_seed_01",
+      "trackingId": "V2W-2026-4812",
+      "userId": "usr_demo_citizen_01",
+      "createdAt": "2026-11-25T05:15:47.067Z",
+      "updatedAt": "2026-11-28T06:15:47.067Z",
+      "escalationDate": "2026-12-02T05:15:47.067Z",
+      "status": "Field Work In Progress",
+      "rawTranscript": "Arre Sector 5 mein Mandir wali gali mein teen din se ganda paani aa raha hai, pipeline leak kar rahi hai.",
+      "cleanedTranscript": "Sector 5 Mandir wali gali mein teen din se ganda paani aa raha hai, pipeline leak kar rahi hai.",
+      "cleanupNotes": [
+        "Removed conversational filler (\"Arre\")",
+        "Normalized Hindi civic terminology"
+      ],
+      "citizenName": "Aarav Sharma",
+      "citizenPhone": "+91 98104 52190",
+      "category": "Water Supply",
+      "department": "Municipal Jal Board",
+      "authorityEndpoint": "https://grievance.jalboard.gov.in/api/v1/tickets",
+      "location": "Sector 5, Mandir Wali Gali, Indiranagar, Bengaluru",
+      "ward": "Ward 12",
+      "landmark": "Near Hanuman Mandir",
+      "gpsCoordinates": {
+        "lat": 12.9784,
+        "lng": 77.6408
+      },
+      "duration": "3 days",
+      "urgency": "High",
+      "cleanedSummaryEn": "Contaminated water supply and pipeline leakage reported at Sector 5, Mandir Wali Gali (Ward 12) for 3 days.",
+      "cleanedSummaryHi": "सेक्टर 5, मंदिर वाली गली (वार्ड 12) में पिछले 3 दिनों से दूषित पानी और पाइपलाइन रिसाव की समस्या दर्ज की गई है।",
+      "formalLetterEn": "Date: 25 November 2026\n\nTo,\nThe Chief Engineer,\nMunicipal Jal Board\nWard 12, Bengaluru\n\nSubject: Urgent complaint regarding contaminated water supply at Sector 5, Mandir Wali Gali\n\nRespected Sir/Madam,\n\nI am writing to respectfully bring to your urgent attention that residents of Sector 5, Mandir Wali Gali (near Hanuman Mandir, Ward 12) have been receiving contaminated drinking water along with an active pipeline leak for the past 3 days.\n\nThis poses an immediate public health risk to families, children, and senior citizens in our locality. Kindly dispatch a technical inspection and water-quality testing team at the earliest to repair the main line and restore clean water supply.\n\nCitizen Details:\nName: Aarav Sharma\nPhone: +91 98104 52190\nLocation: Sector 5, Mandir Wali Gali, Indiranagar, Bengaluru\nGPS Ref: 12.9784° N, 77.6408° E\n\nThank you for your prompt assistance.\n\nSincerely,\nAarav Sharma",
+      "formalLetterHi": "दिनांक: 25/11/2026\n\nसेवा में,\nमुख्य अभियंता,\nनगर जल बोर्ड (Municipal Jal Board)\nवार्ड 12, बेंगलुरु\n\nविषय: सेक्टर 5, मंदिर वाली गली में दूषित पेयजल आपूर्ति एवं पाइपलाइन रिसाव के संबंध में शिकायत।\n\nमहोदय/महोदया,\n\nसविनय निवेदन है कि सेक्टर 5, मंदिर वाली गली (हनुमान मंदिर के पास, वार्ड 12) में पिछले 3 दिनों से नलों में दूषित पानी आ रहा है और मुख्य पाइपलाइन में रिसाव हो रहा है। इससे क्षेत्र के निवासियों, बच्चों और बुजुर्गों के स्वास्थ्य पर गंभीर खतरा उत्पन्न हो गया है।\n\nअतः आपसे विनम्र अनुरोध है कि शीघ्र ही तकनीकी टीम भेजकर पाइपलाइन की मरम्मत एवं स्वच्छ पेयजल आपूर्ति सुनिश्चित की जाए।\n\nनागरिक विवरण:\nनाम: आरव शर्मा (Aarav Sharma)\nमोबाइल: +91 98104 52190\nस्थान: सेक्टर 5, मंदिर वाली गली, वार्ड 12\nGPS निर्देशांक: 12.9784, 77.6408\n\nसधन्यवाद,\nआरव शर्मा",
+      "engineUsed": "local-civic-nlp",
+      "voiceTierUsed": "Wispr Flow Native / Web Speech",
+      "timeline": [
+        {
+          "status": "Submitted",
+          "timestamp": "2026-11-25T05:15:47.067Z",
+          "note_en": "Grievance registered and dispatched directly to Municipal Jal Board gateway.",
+          "note_hi": "शिकायत पंजीकृत होकर नगर जल बोर्ड सर्वर पर भेज दी गई है।",
+          "actor": "Voice2Ward Gateway"
+        },
+        {
+          "status": "Authority Acknowledged",
+          "timestamp": "2026-11-25T14:15:47.067Z",
+          "note_en": "Ticket acknowledged by Jal Board Central Control (Ref: JB-W12-8841).",
+          "note_hi": "जल बोर्ड नियंत्रण कक्ष द्वारा शिकायत स्वीकार कर ली गई है।",
+          "actor": "Municipal Jal Board"
+        },
+        {
+          "status": "Ward Officer Assigned",
+          "timestamp": "2026-11-26T22:15:47.067Z",
+          "note_en": "Assigned to Jr. Engineer Rajeev Nair (Ward 12 Water Wing).",
+          "note_hi": "कनिष्ठ अभियंता राजीव नायर (वार्ड 12) को कार्य सौंपा गया है।",
+          "actor": "Ward 12 Desk"
+        },
+        {
+          "status": "Field Work In Progress",
+          "timestamp": "2026-11-28T06:15:47.067Z",
+          "note_en": "Valve inspection completed; pipeline joint replacement crew is on-site.",
+          "note_hi": "वाल्व जांच पूरी हो गई है; मरम्मत टीम मौके पर कार्य कर रही है।",
+          "actor": "JE Rajeev Nair"
+        }
+      ],
+      "dispatchLog": {
+        "endpoint": "https://grievance.jalboard.gov.in/api/v1/tickets",
+        "method": "POST",
+        "dispatchedAt": "2026-11-25T05:15:47.067Z",
+        "httpStatus": 201,
+        "authorityRefCode": "JB-W12-8841",
+        "assignedOfficer": "JE Rajeev Nair (Ward 12)",
+        "expectedSlaHours": 48,
+        "requestPayload": {
+          "trackingId": "V2W-2026-4812",
+          "department": "Municipal Jal Board",
+          "category": "Water Supply",
+          "urgency": "High",
+          "ward": "Ward 12",
+          "gps": {
+            "lat": 12.9784,
+            "lng": 77.6408
+          }
+        },
+        "responseBody": {
+          "status": "accepted",
+          "authorityRefCode": "JB-W12-8841",
+          "assignedOfficer": "JE Rajeev Nair",
+          "slaHours": 48,
+          "timestamp": "2026-11-25T05:15:47.067Z"
+        }
+      }
+    },
+    {
+      "id": "grv_seed_02",
+      "trackingId": "V2W-2026-4839",
+      "userId": "usr_demo_citizen_01",
+      "createdAt": "2026-11-27T03:15:47.067Z",
+      "updatedAt": "2026-11-27T18:15:47.067Z",
+      "escalationDate": "2026-12-04T03:15:47.067Z",
+      "status": "Ward Officer Assigned",
+      "rawTranscript": "MG Road Bus Stand ke paas teen khambe ki streetlight ek hafte se band hai, raat mein chalna unsafe hai.",
+      "cleanedTranscript": "MG Road Bus Stand ke paas teen khambe ki streetlight ek hafte se band hai, raat mein chalna unsafe hai.",
+      "cleanupNotes": [
+        "Standardized Hinglish term \"khamba\" -> \"electric pole / streetlight\""
+      ],
+      "citizenName": "Aarav Sharma",
+      "citizenPhone": "+91 98104 52190",
+      "category": "Streetlights",
+      "department": "Municipal Streetlight Division",
+      "authorityEndpoint": "https://grievance.municipal.gov.in/api/v1/streetlights",
+      "location": "MG Road Bus Stand, Ward 12, Bengaluru",
+      "ward": "Ward 12",
+      "landmark": "MG Road Bus Stand",
+      "gpsCoordinates": {
+        "lat": 12.9756,
+        "lng": 77.6066
+      },
+      "duration": "1 week",
+      "urgency": "Medium",
+      "cleanedSummaryEn": "Three streetlight poles near MG Road Bus Stand have been non-functional for 1 week, creating night safety concerns.",
+      "cleanedSummaryHi": "एमजी रोड बस स्टैंड के पास तीन स्ट्रीटलाइट खंभे एक सप्ताह से बंद हैं, जिससे रात्रि सुरक्षा प्रभावित हो रही है।",
+      "formalLetterEn": "Date: 27 November 2026\n\nTo,\nThe Executive Engineer,\nMunicipal Streetlight Division\nWard 12, Bengaluru\n\nSubject: Request for repair of non-functional streetlights near MG Road Bus Stand\n\nRespected Sir/Madam,\n\nI wish to report that three streetlight poles near MG Road Bus Stand (Ward 12) have been out of order for the past 1 week. The dark stretch makes evening and night commuting unsafe for pedestrians, women, and elderly citizens.\n\nKindly arrange for electrical inspection and bulb/fixture replacement at the earliest.\n\nCitizen Details:\nName: Aarav Sharma\nPhone: +91 98104 52190\nLocation: MG Road Bus Stand, Ward 12\nGPS Ref: 12.9756° N, 77.6066° E\n\nSincerely,\nAarav Sharma",
+      "formalLetterHi": "दिनांक: 27/11/2026\n\nसेवा में,\nअधिशासी अभियंता,\nनगर स्ट्रीटलाइट विभाग\nवार्ड 12, बेंगलुरु\n\nविषय: एमजी रोड बस स्टैंड के पास बंद स्ट्रीटलाइट्स की मरम्मत हेतु अनुरोध।\n\nमहोदय/महोदया,\n\nनिवेदन है कि एमजी रोड बस स्टैंड (वार्ड 12) के पास तीन खंभों की स्ट्रीटलाइट पिछले एक सप्ताह से बंद पड़ी हैं। अंधेरे के कारण रात में पैदल यात्रियों और बुजुर्गों का चलना असुरक्षित हो गया है।\n\nकृपया शीघ्र मरम्मत कर प्रकाश व्यवस्था बहाल करने का कष्ट करें।\n\nनागरिक विवरण:\nनाम: आरव शर्मा\nमोबाइल: +91 98104 52190\nस्थान: एमजी रोड बस स्टैंड, वार्ड 12\n\nसधन्यवाद,\nआरव शर्मा",
+      "engineUsed": "local-civic-nlp",
+      "voiceTierUsed": "Demo Voice Simulator",
+      "timeline": [
+        {
+          "status": "Submitted",
+          "timestamp": "2026-11-27T03:15:47.067Z",
+          "note_en": "Complaint logged and transmitted to Municipal Streetlight Division.",
+          "note_hi": "शिकायत नगर स्ट्रीटलाइट विभाग को भेज दी गई है।",
+          "actor": "Voice2Ward Gateway"
+        },
+        {
+          "status": "Authority Acknowledged",
+          "timestamp": "2026-11-27T07:15:47.067Z",
+          "note_en": "Registered in Streetlight Maintenance Queue (Ref: SL-W12-3019).",
+          "note_hi": "स्ट्रीटलाइट रखरखाव कतार में दर्ज (संदर्भ: SL-W12-3019)।",
+          "actor": "Streetlight Control Room"
+        },
+        {
+          "status": "Ward Officer Assigned",
+          "timestamp": "2026-11-27T18:15:47.067Z",
+          "note_en": "Assigned to Electrical Supervisor Kavita Deshmukh.",
+          "note_hi": "विद्युत पर्यवेक्षक कविता देशमुख को सौंपा गया है।",
+          "actor": "Ward 12 Desk"
+        }
+      ],
+      "dispatchLog": {
+        "endpoint": "https://grievance.municipal.gov.in/api/v1/streetlights",
+        "method": "POST",
+        "dispatchedAt": "2026-11-27T03:15:47.067Z",
+        "httpStatus": 201,
+        "authorityRefCode": "SL-W12-3019",
+        "assignedOfficer": "Supervisor Kavita Deshmukh",
+        "expectedSlaHours": 72,
+        "requestPayload": {
+          "trackingId": "V2W-2026-4839",
+          "department": "Municipal Streetlight Division",
+          "category": "Streetlights",
+          "urgency": "Medium",
+          "ward": "Ward 12",
+          "gps": {
+            "lat": 12.9756,
+            "lng": 77.6066
+          }
+        },
+        "responseBody": {
+          "status": "accepted",
+          "authorityRefCode": "SL-W12-3019",
+          "assignedOfficer": "Supervisor Kavita Deshmukh",
+          "slaHours": 72,
+          "timestamp": "2026-11-27T03:15:47.067Z"
+        }
+      }
+    },
+    {
+      "id": "grv_seed_03",
+      "trackingId": "V2W-2026-4705",
+      "userId": "usr_demo_citizen_01",
+      "createdAt": "2026-11-20T07:15:47.067Z",
+      "updatedAt": "2026-11-23T04:15:47.067Z",
+      "escalationDate": "2026-11-27T07:15:47.067Z",
+      "status": "Resolved",
+      "rawTranscript": "City Park ke gate ke bahar kachra panch din se nahi utha hai, bahut badboo aa rahi hai.",
+      "cleanedTranscript": "City Park ke gate ke bahar kachra panch din se nahi utha hai, bahut badboo aa rahi hai.",
+      "cleanupNotes": [
+        "Mapped \"kachra\" -> \"Sanitation & Waste\""
+      ],
+      "citizenName": "Aarav Sharma",
+      "citizenPhone": "+91 98104 52190",
+      "category": "Sanitation & Waste",
+      "department": "Municipal Corporation (Sanitation Wing)",
+      "authorityEndpoint": "https://grievance.municipal.gov.in/api/v1/sanitation",
+      "location": "City Park Main Gate, Ward 14, Indiranagar",
+      "ward": "Ward 14",
+      "landmark": "City Park Gate",
+      "gpsCoordinates": {
+        "lat": 12.9718,
+        "lng": 77.6412
+      },
+      "duration": "5 days",
+      "urgency": "High",
+      "cleanedSummaryEn": "Uncollected garbage accumulation outside City Park Main Gate (Ward 14) for 5 days causing foul odour.",
+      "cleanedSummaryHi": "सिटी पार्क मेन गेट (वार्ड 14) के बाहर 5 दिनों से कचरा न उठने के कारण दुर्गंध और गंदगी की समस्या।",
+      "formalLetterEn": "Date: 20 November 2026\n\nTo,\nThe Sanitary Inspector,\nMunicipal Corporation (Sanitation Wing)\nWard 14, Bengaluru\n\nSubject: Urgent garbage clearance outside City Park Main Gate\n\nRespected Sir/Madam,\n\nGarbage has not been collected outside City Park Main Gate (Ward 14) for 5 days, resulting in foul odour and unhygienic conditions for local residents and park visitors. Kindly dispatch a sanitation van and clean the area immediately.\n\nCitizen Details:\nName: Aarav Sharma\nPhone: +91 98104 52190\nLocation: City Park Main Gate, Ward 14\n\nSincerely,\nAarav Sharma",
+      "formalLetterHi": "दिनांक: 20/11/2026\n\nसेवा में,\nस्वच्छता निरीक्षक,\nनगर निगम (स्वच्छता प्रभाग)\nवार्ड 14, बेंगलुरु\n\nविषय: सिटी पार्क मेन गेट के बाहर कचरा निस्तारण हेतु शिकायत।\n\nमहोदय/महोदया,\n\nसिटी पार्क मेन गेट (वार्ड 14) के बाहर पिछले 5 दिनों से कचरा नहीं उठाया गया है। कृपया शीघ्र सफाई वाहन भेजकर क्षेत्र को स्वच्छ करवाया जाए।\n\nसधन्यवाद,\nआरव शर्मा",
+      "engineUsed": "local-civic-nlp",
+      "voiceTierUsed": "Demo Voice Simulator",
+      "timeline": [
+        {
+          "status": "Submitted",
+          "timestamp": "2026-11-20T07:15:47.067Z",
+          "note_en": "Sanitation grievance submitted via Voice2Ward.",
+          "note_hi": "स्वच्छता शिकायत Voice2Ward के माध्यम से भेजी गई।",
+          "actor": "Voice2Ward Gateway"
+        },
+        {
+          "status": "Authority Acknowledged",
+          "timestamp": "2026-11-20T12:15:47.067Z",
+          "note_en": "Acknowledged by Ward 14 Sanitation Control.",
+          "note_hi": "वार्ड 14 स्वच्छता केंद्र द्वारा स्वीकार किया गया।",
+          "actor": "Municipal Sanitation Wing"
+        },
+        {
+          "status": "Ward Officer Assigned",
+          "timestamp": "2026-11-20T22:15:47.067Z",
+          "note_en": "Assigned to Sanitary Inspector Mahesh Gowda.",
+          "note_hi": "स्वच्छता निरीक्षक महेश गौड़ा को सौंपा गया।",
+          "actor": "Ward 14 Desk"
+        },
+        {
+          "status": "Field Work In Progress",
+          "timestamp": "2026-11-22T03:15:47.067Z",
+          "note_en": "Compactor vehicle #KA-01-G-4412 dispatched to City Park Gate.",
+          "note_hi": "सफाई वाहन सिटी पार्क गेट पर भेजा गया है।",
+          "actor": "SI Mahesh Gowda"
+        },
+        {
+          "status": "Resolved",
+          "timestamp": "2026-11-23T04:15:47.067Z",
+          "note_en": "Waste cleared and area sanitized with disinfectant spray.",
+          "note_hi": "कचरा हटाकर क्षेत्र में कीटाणुनाशक छिड़काव कर दिया गया है।",
+          "actor": "SI Mahesh Gowda"
+        }
+      ],
+      "dispatchLog": {
+        "endpoint": "https://grievance.municipal.gov.in/api/v1/sanitation",
+        "method": "POST",
+        "dispatchedAt": "2026-11-20T07:15:47.067Z",
+        "httpStatus": 201,
+        "authorityRefCode": "SW-W14-7710",
+        "assignedOfficer": "SI Mahesh Gowda",
+        "expectedSlaHours": 24,
+        "requestPayload": {
+          "trackingId": "V2W-2026-4705",
+          "department": "Municipal Corporation (Sanitation Wing)",
+          "category": "Sanitation & Waste",
+          "urgency": "High",
+          "ward": "Ward 14",
+          "gps": {
+            "lat": 12.9718,
+            "lng": 77.6412
+          }
+        },
+        "responseBody": {
+          "status": "accepted",
+          "authorityRefCode": "SW-W14-7710",
+          "assignedOfficer": "SI Mahesh Gowda",
+          "slaHours": 24,
+          "timestamp": "2026-11-20T07:15:47.067Z"
+        }
+      }
+    }
+  ]
+}

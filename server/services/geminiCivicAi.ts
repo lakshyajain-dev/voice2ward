@@ -1,0 +1,225 @@
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import type { CitizenProfile, ExtractionResult, GpsCoordinates, GrievanceCategory } from '../types';
+import { DEPARTMENT_MAP, extractGrievanceLocally } from './localCivicNlp';
+
+// Circuit breaker: if the configured key is rejected as invalid by Gemini, stop retrying it
+// and seamlessly stay on the Local Civic AI Engine (zero-key mode) for instant responses.
+let geminiKeyRejected = false;
+let rejectedKeyValue: string | null = null;
+let cachedClient: GoogleGenAI | null = null;
+let cachedKeyValue: string | null = null;
+
+function getRawGeminiKey(): string {
+  return (process.env.GEMINI_API_KEY || '').trim();
+}
+
+function looksLikePlaceholderKey(key: string): boolean {
+  if (!key || key.length < 20) return true;
+  const lower = key.toLowerCase();
+  return (
+    lower.includes('your_') ||
+    lower.includes('my_gemini') ||
+    lower.includes('placeholder') ||
+    lower === 'undefined' ||
+    lower === 'null' ||
+    lower === 'none'
+  );
+}
+
+export function isGeminiConfigured(): boolean {
+  const key = getRawGeminiKey();
+  if (looksLikePlaceholderKey(key)) return false;
+  if (geminiKeyRejected && rejectedKeyValue === key) return false;
+  return true;
+}
+
+function getGeminiClient(): GoogleGenAI | null {
+  if (!isGeminiConfigured()) return null;
+  const key = getRawGeminiKey();
+  if (!cachedClient || cachedKeyValue !== key) {
+    cachedClient = new GoogleGenAI({
+      apiKey: key,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+    cachedKeyValue = key;
+  }
+  return cachedClient;
+}
+
+function isInvalidApiKeyError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return (
+    msg.includes('API_KEY_INVALID') ||
+    msg.includes('API key not valid') ||
+    msg.includes('INVALID_ARGUMENT') ||
+    msg.includes('API key expired') ||
+    msg.includes('PERMISSION_DENIED')
+  );
+}
+
+export interface AiExtractionParams {
+  transcript: string;
+  profile?: CitizenProfile | null;
+  overrideLocation?: {
+    formattedAddress?: string;
+    ward?: string;
+    landmark?: string;
+    coordinates?: GpsCoordinates | null;
+  } | null;
+  categoryHint?: GrievanceCategory;
+}
+
+export async function extractCivicGrievance(params: AiExtractionParams): Promise<ExtractionResult> {
+  // Always compute baseline local extraction first for reliable fallback & metadata
+  const localBaseline = extractGrievanceLocally(params);
+  if (localBaseline.needs_clarification) {
+    return localBaseline;
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    return localBaseline;
+  }
+
+  try {
+    const profileContext = params.profile
+      ? `Saved citizen profile: name="${params.profile.fullName || ''}", phone="${params.profile.phone || ''}", address="${params.profile.location?.formattedAddress || ''}", ward="${params.profile.location?.ward || ''}".`
+      : 'No saved citizen profile (user skipped onboarding).';
+
+    const overrideLocContext = params.overrideLocation?.formattedAddress
+      ? `Explicit GPS/Map Location selected by user: "${params.overrideLocation.formattedAddress}", ward="${params.overrideLocation.ward || ''}".`
+      : 'No explicit GPS override provided.';
+
+    const generatePromise = ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: `Citizen spoken transcript: "${params.transcript}"
+${profileContext}
+${overrideLocContext}
+${params.categoryHint ? `Category hint selected by user: ${params.categoryHint}` : ''}
+
+Task:
+1. Clean Indian conversational fillers (arre, bhaiya, uhh, matlab) and resolve mid-sentence self-corrections (e.g. "Sector 4... nahi nahi, Sector 5" -> keep ONLY "Sector 5").
+2. Extract structured civic complaint fields. If NO location is present in speech AND no saved profile address AND no GPS override exists, set location_missing to true and location to "".
+3. Scrub angry/frustrated language into polite, formal Indian municipal letters in BOTH English and Devanagari Hindi.
+4. Classify into one of: "Water Supply", "Electricity", "Sanitation & Waste", "Streetlights", "Roads & Drainage".`,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        systemInstruction:
+          'You are Voice2Ward Civic AI for Indian municipal grievances. Return strictly valid JSON matching the schema.',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            cleaned_transcript: { type: Type.STRING },
+            cleanup_notes: { type: Type.ARRAY, items: { type: Type.STRING } },
+            citizen_name: { type: Type.STRING },
+            citizen_phone: { type: Type.STRING },
+            category: { type: Type.STRING },
+            location: { type: Type.STRING },
+            ward: { type: Type.STRING },
+            landmark: { type: Type.STRING },
+            location_missing: { type: Type.BOOLEAN },
+            duration: { type: Type.STRING },
+            urgency: { type: Type.STRING },
+            cleaned_summary_en: { type: Type.STRING },
+            cleaned_summary_hi: { type: Type.STRING },
+            formal_letter_en: { type: Type.STRING },
+            formal_letter_hi: { type: Type.STRING },
+          },
+          required: [
+            'cleaned_transcript',
+            'citizen_name',
+            'category',
+            'location',
+            'location_missing',
+            'urgency',
+            'cleaned_summary_en',
+            'cleaned_summary_hi',
+            'formal_letter_en',
+            'formal_letter_hi',
+          ],
+        },
+      },
+    });
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error('Gemini extraction timeout')), 8500);
+    });
+
+    const response = await Promise.race([generatePromise, timeoutPromise]);
+
+    const rawText = (response.text ?? '').trim();
+    if (!rawText) return localBaseline;
+    const parsed = JSON.parse(rawText) as Partial<ExtractionResult>;
+
+    const validCategories = Object.keys(DEPARTMENT_MAP) as GrievanceCategory[];
+    const category: GrievanceCategory =
+      parsed.category && validCategories.includes(parsed.category as GrievanceCategory)
+        ? (parsed.category as GrievanceCategory)
+        : localBaseline.category;
+    const routing = DEPARTMENT_MAP[category];
+    const urgency =
+      parsed.urgency === 'Low' || parsed.urgency === 'Medium' || parsed.urgency === 'High'
+        ? parsed.urgency
+        : localBaseline.urgency;
+
+    const finalLocation = (parsed.location ?? localBaseline.location).trim();
+    const locationMissing =
+      typeof parsed.location_missing === 'boolean'
+        ? parsed.location_missing && finalLocation.length === 0
+        : finalLocation.length === 0;
+
+    return {
+      ...localBaseline,
+      cleaned_transcript: parsed.cleaned_transcript || localBaseline.cleaned_transcript,
+      cleanup_notes:
+        Array.isArray(parsed.cleanup_notes) && parsed.cleanup_notes.length > 0
+          ? parsed.cleanup_notes
+          : localBaseline.cleanup_notes,
+      citizen_name: parsed.citizen_name?.trim() || localBaseline.citizen_name,
+      citizen_phone: parsed.citizen_phone?.trim() || localBaseline.citizen_phone,
+      category,
+      department: routing.department,
+      authority_endpoint: routing.authorityEndpoint,
+      location: finalLocation,
+      ward: parsed.ward?.trim() || localBaseline.ward,
+      landmark: parsed.landmark?.trim() || localBaseline.landmark,
+      location_missing: locationMissing,
+      duration: parsed.duration?.trim() || localBaseline.duration,
+      urgency,
+      cleaned_summary_en: parsed.cleaned_summary_en || localBaseline.cleaned_summary_en,
+      cleaned_summary_hi: parsed.cleaned_summary_hi || localBaseline.cleaned_summary_hi,
+      formal_letter_en: parsed.formal_letter_en || localBaseline.formal_letter_en,
+      formal_letter_hi: parsed.formal_letter_hi || localBaseline.formal_letter_hi,
+      engine_used: 'gemini-api',
+      engine_notice: 'Powered by Gemini Civic AI (gemini-4-hydrogen)',
+    };
+  } catch (err) {
+    if (isInvalidApiKeyError(err)) {
+      const currentKey = getRawGeminiKey();
+      if (!geminiKeyRejected || rejectedKeyValue !== currentKey) {
+        geminiKeyRejected = true;
+        rejectedKeyValue = currentKey;
+        cachedClient = null;
+        cachedKeyValue = null;
+        console.info(
+          '[Voice2Ward] Gemini API key is not active — switched automatically to Local Civic AI Engine.',
+        );
+      }
+    } else {
+      console.info(
+        '[Voice2Ward] Gemini API temporarily unreachable — using Local Civic AI Engine.',
+      );
+    }
+
+    return {
+      ...localBaseline,
+      engine_used: 'local-civic-nlp',
+      engine_notice: 'Gemini API key not set — using Local Civic AI Engine',
+    };
+  }
+}

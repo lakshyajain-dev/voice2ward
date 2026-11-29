@@ -1,0 +1,11 @@
+{
+  "name": "Voice2Ward",
+  "description": "Voice-First Civic Grievance Assistant for India — turn natural Hindi, Hinglish, or English speech into formal municipal complaints with live tracking.",
+  "requestFramePermissions": [
+    "microphone",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

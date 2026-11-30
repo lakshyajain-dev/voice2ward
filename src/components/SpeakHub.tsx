@@ -31,6 +31,7 @@ import {
   stopSpeaking,
 } from '../services/voiceOutput';
 import {
+  isEndCall,
   startBrowserVoiceCapture,
   type BrowserCaptureHandle,
 } from '../services/voiceAdapter';
@@ -150,12 +151,15 @@ export function SpeakHub({
   const [locatingGps, setLocatingGps] = useState(false);
   const [mapModalOpen, setMapModalOpen] = useState(false);
 
-  const captureRef = useRef<BrowserCaptureHandle | null>(null);
+  const recognitionRef = useRef<BrowserCaptureHandle | null>(null);
   const simTimersRef = useRef<number[]>([]);
   const relistenTimerRef = useRef<number | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Refs to avoid stale closures inside async voice callbacks
+  // Refs to avoid stale closures & zombie loops across async voice callbacks
+  const isCallActiveRef = useRef<boolean>(false);
+  const sessionIdRef = useRef<number>(0);
+  const fetchAbortRef = useRef<AbortController | null>(null);
   const draftStateRef = useRef<ConversationDraftState | null>(null);
   const draftRef = useRef<ExtractionResult | null>(null);
   const lastDispatchedRef = useRef<GrievanceRecord | null>(null);
@@ -167,6 +171,7 @@ export function SpeakHub({
   const micSessionActiveRef = useRef<boolean>(false);
   const silenceStreakRef = useRef<number>(0);
   const sampleCallAbortRef = useRef<boolean>(false);
+  const sampleCallRunningRef = useRef<boolean>(false);
 
   draftStateRef.current = draftState;
   draftRef.current = draft;
@@ -175,6 +180,29 @@ export function SpeakHub({
   mutedRef.current = muted;
   voiceGenderRef.current = voiceGender;
   languageRef.current = language;
+  sampleCallRunningRef.current = sampleCallRunning;
+
+  const isSessionValid = (sid: number): boolean =>
+    isCallActiveRef.current && sessionIdRef.current === sid;
+
+  const ensureActiveSession = (bumpSession = false): number => {
+    if (!isCallActiveRef.current || bumpSession) {
+      isCallActiveRef.current = true;
+      sessionIdRef.current += 1;
+    }
+    return sessionIdRef.current;
+  };
+
+  const abortInFlightFetch = () => {
+    if (fetchAbortRef.current) {
+      try {
+        fetchAbortRef.current.abort();
+      } catch {
+        // ignore
+      }
+      fetchAbortRef.current = null;
+    }
+  };
 
   const clearTimers = () => {
     simTimersRef.current.forEach((id) => window.clearTimeout(id));
@@ -187,10 +215,21 @@ export function SpeakHub({
 
   useEffect(() => {
     return () => {
+      isCallActiveRef.current = false;
+      sessionIdRef.current += 1;
       sampleCallAbortRef.current = true;
+      abortInFlightFetch();
       clearTimers();
-      captureRef.current?.abort();
+      recognitionRef.current?.abort();
+      recognitionRef.current = null;
       stopSpeaking();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+      }
     };
   }, []);
 
@@ -261,40 +300,118 @@ export function SpeakHub({
   };
 
   /**
+   * Bulletproof End-Call Teardown:
+   * Marks the call inactive, invalidates all in-flight async sessions, aborts active fetch,
+   * clears all relisten/silence/demo timers, detaches & aborts SpeechRecognition, stops TTS audio
+   * & cancels speechSynthesis, and resets cleanly to IDLE. Never reopens the mic afterwards.
+   */
+  const endCall = (options?: { showEndedNotice?: boolean }) => {
+    isCallActiveRef.current = false;
+    sessionIdRef.current += 1;
+    micSessionActiveRef.current = false;
+    sampleCallAbortRef.current = true;
+    sampleCallRunningRef.current = false;
+    silenceStreakRef.current = 0;
+
+    abortInFlightFetch();
+    clearTimers();
+
+    if (recognitionRef.current) {
+      recognitionRef.current.abort();
+      recognitionRef.current = null;
+    }
+
+    stopSpeaking();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+
+    lastDispatchedRef.current = null;
+    setSampleCallRunning(false);
+    setSampleCallStep(0);
+    setCallActive(false);
+    setCallSeconds(0);
+    setOrbMode('idle');
+    setAmplitude(0);
+    setLiveTranscript('');
+    setDraft(null);
+    setDraftState(null);
+    setLiveTaskSnapshot(null);
+    setQuickReplies([]);
+    setMessages([]);
+    setDispatchedRecord(null);
+    setPdfDownloadedToast(false);
+    setSubmitting(false);
+    setLocatingGps(false);
+    setStatusNotice(
+      options?.showEndedNotice
+        ? languageRef.current === 'hi'
+          ? 'कॉल बंद कर दी गई है। नई बात शुरू करने के लिए ऑर्ब पर टैप करें।'
+          : 'Call ended. Tap the orb whenever you want to start a new call.'
+        : null,
+    );
+  };
+
+  /**
    * Speaks assistant output through the 3-tier Natural Hindi Voice engine.
    * Strictly pauses any active mic capture during playback to guarantee zero self-echo,
-   * and triggers a 400ms echo-safe cooldown + soft listen chime before reopening mic.
+   * verifies isCallActiveRef + sessionIdRef before and after playback, and triggers
+   * a 400ms echo-safe cooldown + soft listen chime before reopening mic.
    */
   const speakAssistantReply = (
     spokenText: string,
     options?: {
       reopenMicAfter?: boolean;
       overrideLang?: AppLanguage;
+      sessionId?: number;
+      allowWhenIdle?: boolean;
       onComplete?: () => void;
     },
   ): Promise<void> => {
+    const sid = options?.sessionId ?? sessionIdRef.current;
+
+    if (!options?.allowWhenIdle && !isSessionValid(sid)) {
+      return Promise.resolve();
+    }
+
     // Strict echo prevention: ensure mic is completely closed while Saathi speaks
-    if (captureRef.current) {
-      captureRef.current.abort();
-      captureRef.current = null;
+    if (recognitionRef.current) {
+      recognitionRef.current.abort();
+      recognitionRef.current = null;
     }
 
     const lang = options?.overrideLang ?? languageRef.current;
-    const shouldRelisten =
+    const canRelistenNow = () =>
       Boolean(options?.reopenMicAfter) &&
+      !options?.allowWhenIdle &&
+      isSessionValid(sid) &&
       handsFreeRef.current &&
       micSessionActiveRef.current &&
-      !sampleCallRunning;
+      !sampleCallRunningRef.current;
+
+    const scheduleRelistenIfValid = () => {
+      if (!canRelistenNow()) return;
+      if (relistenTimerRef.current !== null) {
+        window.clearTimeout(relistenTimerRef.current);
+      }
+      relistenTimerRef.current = window.setTimeout(() => {
+        relistenTimerRef.current = null;
+        if (!canRelistenNow()) return;
+        playSoftListenChime();
+        void startListeningTurn(true, sid);
+      }, 400);
+    };
 
     if (mutedRef.current || !spokenText.trim()) {
       setOrbMode('idle');
       setAmplitude(0);
-      options?.onComplete?.();
-      if (shouldRelisten) {
-        relistenTimerRef.current = window.setTimeout(() => {
-          playSoftListenChime();
-          void startListeningTurn(true);
-        }, 400);
+      if (options?.allowWhenIdle || isSessionValid(sid)) {
+        options?.onComplete?.();
+        scheduleRelistenIfValid();
       }
       return Promise.resolve();
     }
@@ -307,13 +424,9 @@ export function SpeakHub({
         settled = true;
         setAmplitude(0);
         setOrbMode('idle');
-        options?.onComplete?.();
-        if (shouldRelisten) {
-          // 400ms echo-prevention cooldown + soft chime before reopening mic hands-free
-          relistenTimerRef.current = window.setTimeout(() => {
-            playSoftListenChime();
-            void startListeningTurn(true);
-          }, 400);
+        if (options?.allowWhenIdle || isSessionValid(sid)) {
+          options?.onComplete?.();
+          scheduleRelistenIfValid();
         }
         resolve();
       };
@@ -324,10 +437,19 @@ export function SpeakHub({
         muted: mutedRef.current,
         voiceGender: voiceGenderRef.current,
         onStart: (tier) => {
+          if (!options?.allowWhenIdle && !isSessionValid(sid)) {
+            stopSpeaking();
+            finish();
+            return;
+          }
           setActiveTtsTier(tier);
           setOrbMode('speaking');
         },
-        onAmplitude: (lvl) => setAmplitude(lvl),
+        onAmplitude: (lvl) => {
+          if (options?.allowWhenIdle || isSessionValid(sid)) {
+            setAmplitude(lvl);
+          }
+        },
         onEnd: finish,
       });
     });
@@ -336,21 +458,37 @@ export function SpeakHub({
   const handleDispatchNow = async (
     extractionToSend: ExtractionResult,
     fromMic = false,
+    expectedSessionId?: number,
   ): Promise<void> => {
     if (submitting) return;
+    const sid = expectedSessionId ?? ensureActiveSession();
+    if (!isSessionValid(sid)) return;
+
     clearTimers();
-    captureRef.current?.abort();
-    captureRef.current = null;
+    recognitionRef.current?.abort();
+    recognitionRef.current = null;
+    abortInFlightFetch();
+
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+
     setSubmitting(true);
     setOrbMode('processing');
     setCallActive(true);
 
     try {
-      const res = await api.submitGrievance({
-        extraction: extractionToSend,
-        voiceTierUsed,
-        permissionConfirmed: true,
-      });
+      const res = await api.submitGrievance(
+        {
+          extraction: extractionToSend,
+          voiceTierUsed,
+          permissionConfirmed: true,
+        },
+        controller.signal,
+      );
+
+      if (controller.signal.aborted || !isSessionValid(sid)) {
+        return;
+      }
 
       const saved = res.grievance;
       lastDispatchedRef.current = saved;
@@ -413,11 +551,18 @@ export function SpeakHub({
       pushMessage('assistant', displayConfirm, spokenConfirm);
       await speakAssistantReply(spokenConfirm, {
         reopenMicAfter: fromMic || micSessionActiveRef.current,
+        sessionId: sid,
       });
     } catch (err) {
+      if (controller.signal.aborted || !isSessionValid(sid)) {
+        return;
+      }
       setStatusNotice(err instanceof Error ? err.message : 'Could not dispatch complaint.');
       setOrbMode('idle');
     } finally {
+      if (fetchAbortRef.current === controller) {
+        fetchAbortRef.current = null;
+      }
       setSubmitting(false);
     }
   };
@@ -426,13 +571,28 @@ export function SpeakHub({
    * Resolves browser GPS (with graceful Jodhpur fallback) and sends `gpsJustResolved: true`
    * back to Saathi so Saathi confirms the exact place aloud ("मिल गई — सरदारपुरा, जोधपुर दिख रहा है...").
    */
-  const resolveAndConfirmGps = (fromVoiceAction = false) => {
+  const resolveAndConfirmGps = (fromVoiceAction = false, expectedSessionId?: number) => {
+    const sid = expectedSessionId ?? ensureActiveSession();
+    if (!isSessionValid(sid)) return;
+
     setLocatingGps(true);
     setStatusNotice(null);
 
     const applyCoords = async (lat: number, lng: number, fallbackNote?: string) => {
+      if (!isSessionValid(sid)) {
+        setLocatingGps(false);
+        return;
+      }
+      abortInFlightFetch();
+      const controller = new AbortController();
+      fetchAbortRef.current = controller;
+
       try {
-        const res = await api.reverseGeocode(lat, lng);
+        const res = await api.reverseGeocode(lat, lng, controller.signal);
+        if (controller.signal.aborted || !isSessionValid(sid)) {
+          setLocatingGps(false);
+          return;
+        }
         const loc = res.location;
         setLocatingGps(false);
         if (fallbackNote) setStatusNotice(fallbackNote);
@@ -447,14 +607,23 @@ export function SpeakHub({
           },
           gpsJustResolved: true,
           fromMic: micSessionActiveRef.current,
+          sessionId: sid,
         });
       } catch {
+        if (controller.signal.aborted || !isSessionValid(sid)) {
+          setLocatingGps(false);
+          return;
+        }
         setLocatingGps(false);
         setStatusNotice(
           isHi
             ? 'GPS पता नहीं मिल सका — कृपया मैप पर चुनें या बोलें।'
             : 'Could not resolve GPS address — please pick on the map or speak your locality.',
         );
+      } finally {
+        if (fetchAbortRef.current === controller) {
+          fetchAbortRef.current = null;
+        }
       }
     };
 
@@ -478,14 +647,23 @@ export function SpeakHub({
 
   /**
    * Executes live UI actions returned by the Human Dialogue Engine (`ui_action`).
+   * Strictly checks isCallActiveRef + sessionIdRef before running any action so
+   * stale responses from ended/superseded calls never repeat old tasks.
    */
   const executeUiAction = async (
     action: UiActionCommand | undefined,
     spokenReply: string,
     reopenMicAfter: boolean,
+    sid: number,
     extractionForDispatch?: ExtractionResult | null,
   ): Promise<boolean> => {
+    if (!isSessionValid(sid)) return true;
     if (!action || action.type === 'NONE') return false;
+
+    if (action.type === 'END_CALL') {
+      endCall({ showEndedNotice: true });
+      return true;
+    }
 
     if (action.type === 'CHANGE_THEME') {
       const nextTheme = action.payload?.theme === 'light' ? 'light' : 'dark';
@@ -499,19 +677,20 @@ export function SpeakHub({
             ? 'Switched to Warm Dark Mode.'
             : 'Switched to Terracotta Light Mode.',
       );
-      await speakAssistantReply(spokenReply, { reopenMicAfter });
+      await speakAssistantReply(spokenReply, { reopenMicAfter, sessionId: sid });
       return true;
     }
 
     if (action.type === 'SHOW_HISTORY') {
-      await speakAssistantReply(spokenReply, { reopenMicAfter: false });
+      await speakAssistantReply(spokenReply, { reopenMicAfter: false, sessionId: sid });
+      if (!isSessionValid(sid)) return true;
       onOpenHistory();
       return true;
     }
 
     if (action.type === 'DOWNLOAD_PDF') {
       const targetRecord = lastDispatchedRef.current ?? dispatchedRecord;
-      if (targetRecord) {
+      if (targetRecord && isSessionValid(sid)) {
         downloadOfficialReceiptPdf(targetRecord);
         setPdfDownloadedToast(true);
         setStatusNotice(
@@ -520,18 +699,20 @@ export function SpeakHub({
             : `Official PDF receipt (${targetRecord.trackingId}) downloaded!`,
         );
       }
-      await speakAssistantReply(spokenReply, { reopenMicAfter });
+      await speakAssistantReply(spokenReply, { reopenMicAfter, sessionId: sid });
       return true;
     }
 
     if (action.type === 'REQUEST_GPS') {
-      await speakAssistantReply(spokenReply, { reopenMicAfter: false });
-      resolveAndConfirmGps(true);
+      await speakAssistantReply(spokenReply, { reopenMicAfter: false, sessionId: sid });
+      if (!isSessionValid(sid)) return true;
+      resolveAndConfirmGps(true, sid);
       return true;
     }
 
     if (action.type === 'DISPATCH_COMPLAINT' && extractionForDispatch) {
-      await handleDispatchNow(extractionForDispatch, reopenMicAfter);
+      if (!isSessionValid(sid)) return true;
+      await handleDispatchNow(extractionForDispatch, reopenMicAfter, sid);
       return true;
     }
 
@@ -557,10 +738,24 @@ export function SpeakHub({
     gpsJustResolved?: boolean;
     categoryHint?: GrievanceCategory;
     fromMic?: boolean;
+    sessionId?: number;
   }): Promise<void> => {
+    // Highest-priority check: immediately end the call on hang-up phrases WITHOUT calling the backend
+    if (isEndCall(params.userMessage)) {
+      endCall({ showEndedNotice: true });
+      return;
+    }
+
+    const sid = params.sessionId ?? ensureActiveSession();
+    if (params.sessionId !== undefined && !isSessionValid(sid)) {
+      return;
+    }
+
     clearTimers();
     stopSpeaking();
+    abortInFlightFetch();
     silenceStreakRef.current = 0;
+    isCallActiveRef.current = true;
     setCallActive(true);
     setStatusNotice(null);
 
@@ -602,16 +797,32 @@ export function SpeakHub({
         }
       : null;
 
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+
     try {
-      const response = await api.conversationTurn({
-        userMessage: params.userMessage,
-        language: languageRef.current,
-        draftComplaint: currentDraftState,
-        conversationHistory: historyForApi,
-        overrideLocation: params.overrideLocation ?? null,
-        gpsJustResolved: Boolean(params.gpsJustResolved),
-        lastDispatchedGrievance: lastDispatchedPayload,
-      });
+      const response = await api.conversationTurn(
+        {
+          userMessage: params.userMessage,
+          language: languageRef.current,
+          draftComplaint: currentDraftState,
+          conversationHistory: historyForApi,
+          overrideLocation: params.overrideLocation ?? null,
+          gpsJustResolved: Boolean(params.gpsJustResolved),
+          lastDispatchedGrievance: lastDispatchedPayload,
+        },
+        controller.signal,
+      );
+
+      // Guard: if endCall() or a newer session occurred while fetch was in flight, drop response completely
+      if (controller.signal.aborted || !isSessionValid(sid)) {
+        return;
+      }
+
+      if (response.ui_action?.type === 'END_CALL') {
+        endCall({ showEndedNotice: true });
+        return;
+      }
 
       setDraftState(response.draftComplaint);
       setQuickReplies(response.quickReplies || []);
@@ -648,14 +859,17 @@ export function SpeakHub({
         (lang === 'hi' ? response.reply_spoken_hi : response.reply_spoken_en);
 
       const reopenMic =
-        response.shouldReopenMic && Boolean(params.fromMic || micSessionActiveRef.current);
+        isSessionValid(sid) &&
+        response.shouldReopenMic &&
+        Boolean(params.fromMic || micSessionActiveRef.current);
 
       // Dispatch command handles its own confirmation bubble + spoken tracking ID + PDF offer
       if (
         (response.shouldDispatch || response.ui_action?.type === 'DISPATCH_COMPLAINT') &&
         response.extraction
       ) {
-        await handleDispatchNow(response.extraction, reopenMic);
+        if (!isSessionValid(sid)) return;
+        await handleDispatchNow(response.extraction, reopenMic, sid);
         return;
       }
 
@@ -665,13 +879,17 @@ export function SpeakHub({
         response.ui_action,
         spokenReply,
         reopenMic,
+        sid,
         response.extraction,
       );
 
-      if (!actionHandledSpeech) {
-        await speakAssistantReply(spokenReply, { reopenMicAfter: reopenMic });
+      if (!actionHandledSpeech && isSessionValid(sid)) {
+        await speakAssistantReply(spokenReply, { reopenMicAfter: reopenMic, sessionId: sid });
       }
     } catch (err) {
+      if (controller.signal.aborted || !isSessionValid(sid)) {
+        return;
+      }
       setStatusNotice(
         err instanceof Error
           ? err.message
@@ -679,19 +897,36 @@ export function SpeakHub({
       );
       setOrbMode('idle');
       setAmplitude(0);
+    } finally {
+      if (fetchAbortRef.current === controller) {
+        fetchAbortRef.current = null;
+      }
     }
   };
 
   /**
-   * Starts a live browser microphone listening turn (Tier 1 Wispr WAV + Tier 2 Web Speech hi-IN/en-IN).
-   * Auto-commits after 2.0s pause once speech starts.
-   * Implements 2-stage gentle 6s silence handling:
-   *   1st 6s -> warm check-in aloud + reopens mic once.
-   *   2nd 6s -> gently pauses mic in idle WITHOUT wiping draft or closing the call.
+   * Starts a live browser microphone listening turn (fresh single-turn SpeechRecognition with
+   * continuous = false, plus optional Tier 1 Wispr WAV).
+   * Auto-commits after 2.0s pause once speech starts and intercepts hang-up commands immediately.
+   * Implements 2-stage gentle 6s silence handling guarded by isCallActiveRef + sessionIdRef.
    */
-  const startListeningTurn = async (isAutoRelisten = false) => {
+  const startListeningTurn = async (isAutoRelisten = false, expectedSessionId?: number) => {
+    if (isAutoRelisten) {
+      if (!isCallActiveRef.current) return;
+      if (expectedSessionId !== undefined && sessionIdRef.current !== expectedSessionId) return;
+    }
+
+    const sid = isAutoRelisten
+      ? (expectedSessionId ?? sessionIdRef.current)
+      : ensureActiveSession();
+
+    if (!isSessionValid(sid)) return;
+
     clearTimers();
     stopSpeaking();
+    recognitionRef.current?.abort();
+    recognitionRef.current = null;
+
     setStatusNotice(null);
     setLiveTranscript('');
     setCallActive(true);
@@ -700,25 +935,52 @@ export function SpeakHub({
 
     let committed = false;
     const commitSpokenResult = async (res: { transcript: string; audioBase64?: string }) => {
-      if (committed) return;
+      if (committed || !isSessionValid(sid)) return;
       committed = true;
-      captureRef.current = null;
+      recognitionRef.current = null;
       setAmplitude(0);
+
+      // Immediate hang-up check BEFORE calling Wispr or conversation backend
+      if (isEndCall(res.transcript)) {
+        endCall({ showEndedNotice: true });
+        return;
+      }
 
       let finalTranscript = res.transcript;
       let tier = 'Tier 2: Browser Voice (hi-IN) · Live Call';
 
       if (wisprConfigured && res.audioBase64) {
         setOrbMode('processing');
+        abortInFlightFetch();
+        const controller = new AbortController();
+        fetchAbortRef.current = controller;
         try {
-          const wRes = await api.wisprTranscribe(res.audioBase64, languageRef.current);
+          const wRes = await api.wisprTranscribe(
+            res.audioBase64,
+            languageRef.current,
+            controller.signal,
+          );
+          if (controller.signal.aborted || !isSessionValid(sid)) return;
           if (wRes.ok && wRes.transcript) {
             finalTranscript = wRes.transcript;
             tier = 'Tier 1: Wispr Flow API (16kHz PCM)';
           }
         } catch {
+          if (controller.signal.aborted || !isSessionValid(sid)) return;
           // Keep browser transcript seamlessly
+        } finally {
+          if (fetchAbortRef.current === controller) {
+            fetchAbortRef.current = null;
+          }
         }
+      }
+
+      if (!isSessionValid(sid)) return;
+
+      // Check again on refined transcript before calling backend
+      if (isEndCall(finalTranscript)) {
+        endCall({ showEndedNotice: true });
+        return;
       }
 
       if (!finalTranscript.trim()) {
@@ -732,10 +994,12 @@ export function SpeakHub({
         userMessage: finalTranscript,
         tierLabel: tier,
         fromMic: true,
+        sessionId: sid,
       });
     };
 
     const handleGentleSilence = () => {
+      if (!isSessionValid(sid)) return;
       setOrbMode('idle');
       setAmplitude(0);
       if (silenceStreakRef.current === 0) {
@@ -747,7 +1011,7 @@ export function SpeakHub({
         if (isAutoRelisten || messagesRef.current.length > 0) {
           pushMessage('assistant', prompt, prompt);
         }
-        void speakAssistantReply(prompt, { reopenMicAfter: true });
+        void speakAssistantReply(prompt, { reopenMicAfter: true, sessionId: sid });
       } else {
         // 2nd consecutive 6s silence -> pause mic gently without clearing draft or call!
         silenceStreakRef.current = 0;
@@ -766,21 +1030,31 @@ export function SpeakHub({
         silenceTimeoutMs: 6000,
         autoCommitSilenceMs: handsFreeRef.current ? 2000 : 0,
         recordWavForWispr: wisprConfigured,
-        onAmplitude: (lvl) => setAmplitude(lvl),
-        onInterimTranscript: (txt) => setLiveTranscript(txt),
+        onAmplitude: (lvl) => {
+          if (isSessionValid(sid)) setAmplitude(lvl);
+        },
+        onInterimTranscript: (txt) => {
+          if (!isSessionValid(sid)) return;
+          setLiveTranscript(txt);
+        },
+        onEndCallDetected: () => {
+          if (committed) return;
+          committed = true;
+          endCall({ showEndedNotice: true });
+        },
         onAutoCommit: (res) => {
           void commitSpokenResult(res);
         },
         onSilenceTimeout: () => {
-          if (committed) return;
+          if (committed || !isSessionValid(sid)) return;
           committed = true;
-          captureRef.current = null;
+          recognitionRef.current = null;
           handleGentleSilence();
         },
         onError: (reason) => {
-          if (committed) return;
+          if (committed || !isSessionValid(sid)) return;
           committed = true;
-          captureRef.current = null;
+          recognitionRef.current = null;
           setOrbMode('idle');
           setAmplitude(0);
           micSessionActiveRef.current = false;
@@ -788,8 +1062,14 @@ export function SpeakHub({
           setNativeDictationOpen(true);
         },
       });
-      captureRef.current = handle;
+
+      if (!isSessionValid(sid)) {
+        handle.abort();
+        return;
+      }
+      recognitionRef.current = handle;
     } catch {
+      if (!isSessionValid(sid)) return;
       setOrbMode('idle');
       micSessionActiveRef.current = false;
       setNativeDictationOpen(true);
@@ -797,14 +1077,18 @@ export function SpeakHub({
   };
 
   /**
-   * Real Human Barge-In: immediately stops Saathi speaking and starts listening.
+   * Real Human Barge-In: immediately stops Saathi speaking, cancels any stale turn, and starts listening.
    */
   const handleInterruptAndSpeak = async () => {
     sampleCallAbortRef.current = true;
+    sampleCallRunningRef.current = false;
     setSampleCallRunning(false);
+    abortInFlightFetch();
     clearTimers();
     stopSpeaking();
     setAmplitude(0);
+    // Bump sessionId while staying active so any previous turn's pending promise becomes a no-op
+    ensureActiveSession(true);
     playSoftListenChime();
     await startListeningTurn(false);
   };
@@ -823,25 +1107,54 @@ export function SpeakHub({
       return;
     }
 
-    if (orbMode === 'listening' && captureRef.current) {
-      const handle = captureRef.current;
-      captureRef.current = null;
+    if (orbMode === 'listening' && recognitionRef.current) {
+      const sid = sessionIdRef.current;
+      const handle = recognitionRef.current;
+      recognitionRef.current = null;
       setOrbMode('processing');
       const result = await handle.stop();
+
+      if (!isSessionValid(sid)) return;
+
+      // Immediate hang-up check before any backend call
+      if (isEndCall(result.transcript)) {
+        endCall({ showEndedNotice: true });
+        return;
+      }
 
       let finalTranscript = result.transcript;
       let tier = 'Tier 2: Browser Voice (hi-IN) · Live Call';
 
       if (wisprConfigured && result.audioBase64) {
+        abortInFlightFetch();
+        const controller = new AbortController();
+        fetchAbortRef.current = controller;
         try {
-          const wRes = await api.wisprTranscribe(result.audioBase64, languageRef.current);
+          const wRes = await api.wisprTranscribe(
+            result.audioBase64,
+            languageRef.current,
+            controller.signal,
+          );
+          if (controller.signal.aborted || !isSessionValid(sid)) return;
           if (wRes.ok && wRes.transcript) {
             finalTranscript = wRes.transcript;
             tier = 'Tier 1: Wispr Flow API (16kHz PCM)';
           }
         } catch {
+          if (controller.signal.aborted || !isSessionValid(sid)) return;
           // fallback seamlessly
+        } finally {
+          if (fetchAbortRef.current === controller) {
+            fetchAbortRef.current = null;
+          }
         }
+      }
+
+      if (!isSessionValid(sid)) return;
+
+      if (isEndCall(finalTranscript)) {
+        endCall({ showEndedNotice: true });
+        return;
       }
 
       if (!finalTranscript.trim()) {
@@ -849,7 +1162,7 @@ export function SpeakHub({
         micSessionActiveRef.current = false;
         const msg = COPY[languageRef.current].silenceSpoken;
         setStatusNotice(msg);
-        void speakAssistantReply(msg, { reopenMicAfter: false });
+        void speakAssistantReply(msg, { reopenMicAfter: false, sessionId: sid });
         return;
       }
 
@@ -858,40 +1171,16 @@ export function SpeakHub({
         userMessage: finalTranscript,
         tierLabel: tier,
         fromMic: true,
+        sessionId: sid,
       });
       return;
     }
 
     // IDLE -> Start active live call listening turn
     sampleCallAbortRef.current = true;
+    sampleCallRunningRef.current = false;
     setSampleCallRunning(false);
     await startListeningTurn(false);
-  };
-
-  const handleEndConversation = () => {
-    sampleCallAbortRef.current = true;
-    setSampleCallRunning(false);
-    setSampleCallStep(0);
-    clearTimers();
-    captureRef.current?.abort();
-    captureRef.current = null;
-    stopSpeaking();
-    micSessionActiveRef.current = false;
-    silenceStreakRef.current = 0;
-    lastDispatchedRef.current = null;
-    setCallActive(false);
-    setCallSeconds(0);
-    setOrbMode('idle');
-    setAmplitude(0);
-    setLiveTranscript('');
-    setDraft(null);
-    setDraftState(null);
-    setLiveTaskSnapshot(null);
-    setQuickReplies([]);
-    setMessages([]);
-    setDispatchedRecord(null);
-    setPdfDownloadedToast(false);
-    setStatusNotice(null);
   };
 
   /**
@@ -902,15 +1191,14 @@ export function SpeakHub({
    */
   const runSampleHumanCall = async () => {
     if (sampleCallRunning) {
-      sampleCallAbortRef.current = true;
-      setSampleCallRunning(false);
-      stopSpeaking();
-      setOrbMode('idle');
+      endCall();
       return;
     }
 
-    handleEndConversation();
+    endCall();
+    const sid = ensureActiveSession(true);
     sampleCallAbortRef.current = false;
+    sampleCallRunningRef.current = true;
     setSampleCallRunning(true);
     setCallActive(true);
 
@@ -921,7 +1209,7 @@ export function SpeakHub({
       });
 
     for (let i = 0; i < SAMPLE_HUMAN_CALL_TURNS.length; i++) {
-      if (sampleCallAbortRef.current) break;
+      if (sampleCallAbortRef.current || !isSessionValid(sid)) break;
       setSampleCallStep(i + 1);
       const turnText =
         languageRef.current === 'hi'
@@ -932,13 +1220,13 @@ export function SpeakHub({
       setOrbMode('listening');
       const words = turnText.split(' ');
       for (let w = 1; w <= Math.min(words.length, 6); w++) {
-        if (sampleCallAbortRef.current) break;
+        if (sampleCallAbortRef.current || !isSessionValid(sid)) break;
         const sliceCount = Math.ceil((w / Math.min(words.length, 6)) * words.length);
         setLiveTranscript(words.slice(0, sliceCount).join(' '));
         setAmplitude(0.38 + ((w * 17) % 45) / 100);
         await waitMs(110);
       }
-      if (sampleCallAbortRef.current) break;
+      if (sampleCallAbortRef.current || !isSessionValid(sid)) break;
       setLiveTranscript('');
       setAmplitude(0);
 
@@ -946,32 +1234,24 @@ export function SpeakHub({
         userMessage: turnText,
         tierLabel: 'Sample Human Call · Live 2-Way Demo',
         fromMic: false,
+        sessionId: sid,
       });
 
-      if (sampleCallAbortRef.current) break;
+      if (sampleCallAbortRef.current || !isSessionValid(sid)) break;
       await waitMs(750);
     }
 
-    setSampleCallRunning(false);
-    setSampleCallStep(0);
+    if (isSessionValid(sid)) {
+      sampleCallRunningRef.current = false;
+      setSampleCallRunning(false);
+      setSampleCallStep(0);
+    }
   };
 
   // Tier 3 Demo Voice Simulator (animated waveform + 2-way conversational brain)
   const runDemoScenario = (scenario: (typeof DEMO_VOICE_SCENARIOS)[number]) => {
-    sampleCallAbortRef.current = true;
-    setSampleCallRunning(false);
-    clearTimers();
-    captureRef.current?.abort();
-    captureRef.current = null;
-    stopSpeaking();
-    micSessionActiveRef.current = false;
-    setDispatchedRecord(null);
-    setDraft(null);
-    setDraftState(null);
-    setLiveTaskSnapshot(null);
-    setQuickReplies([]);
-    setMessages([]);
-    setStatusNotice(null);
+    endCall();
+    const sid = ensureActiveSession(true);
     setCallActive(true);
     setOrbMode('listening');
     setLiveTranscript('');
@@ -982,6 +1262,7 @@ export function SpeakHub({
 
     for (let i = 1; i <= totalSteps; i++) {
       const id = window.setTimeout(() => {
+        if (!isSessionValid(sid)) return;
         const sliceCount = Math.ceil((i / totalSteps) * words.length);
         setLiveTranscript(words.slice(0, sliceCount).join(' '));
         setAmplitude(0.35 + ((i * 19) % 55) / 100);
@@ -990,12 +1271,14 @@ export function SpeakHub({
     }
 
     const doneId = window.setTimeout(() => {
+      if (!isSessionValid(sid)) return;
       setAmplitude(0);
       setLiveTranscript('');
       void sendConversationTurn({
         userMessage: scenario.transcript,
         tierLabel: 'Tier 3: Demo Voice Simulator (2-Way)',
         fromMic: false,
+        sessionId: sid,
       });
     }, (totalSteps + 2) * stepMs);
     simTimersRef.current.push(doneId);
@@ -1006,6 +1289,10 @@ export function SpeakHub({
     if (!text) return;
     setNativeInput('');
     setNativeDictationOpen(false);
+    if (isEndCall(text)) {
+      endCall({ showEndedNotice: true });
+      return;
+    }
     await sendConversationTurn({
       userMessage: text,
       tierLabel: 'Tier 2: Wispr Flow Native Dictation',
@@ -1030,8 +1317,13 @@ export function SpeakHub({
 
   const handleQuickReplyClick = async (qr: ConversationQuickReply) => {
     sampleCallAbortRef.current = true;
+    sampleCallRunningRef.current = false;
     setSampleCallRunning(false);
 
+    if (qr.action === 'end' || isEndCall(qr.text)) {
+      endCall({ showEndedNotice: true });
+      return;
+    }
     if (qr.action === 'gps') {
       await sendConversationTurn({
         userMessage: isHi ? 'मेरी अभी की लोकेशन ले लो' : 'Use my current GPS location',
@@ -1042,10 +1334,6 @@ export function SpeakHub({
     }
     if (qr.action === 'map') {
       setMapModalOpen(true);
-      return;
-    }
-    if (qr.action === 'end') {
-      handleEndConversation();
       return;
     }
     if (qr.action === 'send' && draftRef.current) {
@@ -1061,15 +1349,18 @@ export function SpeakHub({
   };
 
   const handleQuickCategoryTap = (cat: GrievanceCategory) => {
-    const sampleByCat: Record<GrievanceCategory, string> = {
+    const sampleByCat: Partial<Record<GrievanceCategory, string>> = {
       'Water Supply': 'भाई तीन दिन से हमारी गली में गंदा पानी आ रहा है',
       Electricity: 'सुबह से बिजली का ट्रांसफार्मर खराब हो गया है',
       'Sanitation & Waste': 'पाँच दिन से गली में कचरा नहीं उठा है और बहुत बदबू आ रही है',
       Streetlights: 'मेन रोड की स्ट्रीटलाइट एक हफ्ते से बंद है, रात में अंधेरा रहता है',
+      'Roads & Potholes': 'सड़क पर बड़ा गड्ढा हो गया है जिससे रोज़ हादसे हो रहे हैं',
+      'Drainage & Sewer': 'गली की नाली जाम है और गंदा पानी सड़क पर भर रहा है',
       'Roads & Drainage': 'सड़क पर बड़ा गड्ढा और बंद नाली के कारण पानी भर गया है',
+      'General Civic Issue': 'हमारे मोहल्ले में नगर निगम की समस्या है',
     };
     void sendConversationTurn({
-      userMessage: sampleByCat[cat],
+      userMessage: sampleByCat[cat] || 'हमारे मोहल्ले में नगर निगम की समस्या है',
       categoryHint: cat,
       tierLabel: 'Quick Civic Topic · Live Call',
       fromMic: false,
@@ -1282,7 +1573,7 @@ export function SpeakHub({
                 )}
                 <button
                   type="button"
-                  onClick={handleEndConversation}
+                  onClick={() => endCall()}
                   data-testid="end-call-btn"
                   className="inline-flex min-h-[30px] items-center gap-1 rounded-lg bg-[var(--v2w-accent)] px-2.5 text-[11px] font-bold text-white hover:bg-[var(--v2w-accent-hover)]"
                 >
@@ -1396,7 +1687,7 @@ export function SpeakHub({
                 grievance={dispatchedRecord}
                 language={language}
                 onViewHistory={onOpenHistory}
-                onFileAnother={handleEndConversation}
+                onFileAnother={() => endCall()}
               />
             </div>
           )}
@@ -1538,7 +1829,7 @@ export function SpeakHub({
               </div>
               <button
                 type="button"
-                onClick={handleEndConversation}
+                onClick={() => endCall()}
                 data-testid="end-conversation-btn"
                 className="inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-[var(--v2w-border)] bg-[var(--v2w-surface)] px-2 text-[11px] font-semibold text-[var(--v2w-muted)] hover:text-[var(--v2w-text)]"
               >
@@ -1575,6 +1866,7 @@ export function SpeakHub({
                               void speakAssistantReply(msg.spokenText || msg.displayText, {
                                 reopenMicAfter: false,
                                 overrideLang: msg.lang,
+                                allowWhenIdle: true,
                               })
                             }
                             aria-label={isHi ? 'फिर से सुनें' : 'Replay voice reply'}
@@ -1692,7 +1984,7 @@ export function SpeakHub({
               }}
               onRememberDetails={handleRememberDetails}
               onApproveAndDispatch={() => void handleDispatchNow(draft, false)}
-              onStartOver={handleEndConversation}
+              onStartOver={() => endCall()}
             />
           )}
         </AnimatePresence>

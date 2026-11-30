@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { Router, type Response } from 'express';
 import { OAuth2Client } from 'google-auth-library';
+import { isEndCallCommand } from '../../shared/endCallDetector';
 import { DEMO_USER_ID, getDatabaseEngineInfo } from '../db/index';
 import {
   appendGrievanceStatusEvent,
@@ -686,6 +687,23 @@ apiRouter.post(
 
       if (!userMessage && !body.overrideLocation?.formattedAddress) {
         res.status(400).json({ error: 'Spoken message or location update is required.' });
+        return;
+      }
+
+      // Highest-priority hang-up check before any DB lookup or task execution
+      if (userMessage && isEndCallCommand(userMessage)) {
+        const endResponse = await handleConversationTurn({
+          userMessage,
+          language,
+          draftComplaint: null,
+          conversationHistory: [],
+          userProfile: req.authUser!.profile,
+          recentGrievances: [],
+          overrideLocation: null,
+          gpsJustResolved: false,
+          lastDispatchedGrievance: null,
+        });
+        res.json(endResponse);
         return;
       }
 

@@ -99,12 +99,13 @@ export const api = {
       `/api/maps/search?q=${encodeURIComponent(query)}`,
     ),
 
-  reverseGeocode: (lat: number, lon: number) =>
+  reverseGeocode: (lat: number, lon: number, signal?: AbortSignal) =>
     apiFetch<{ provider: string; notice: string; location: CitizenLocation }>(
       `/api/maps/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
+      { signal },
     ),
 
-  wisprTranscribe: (audioBase64: string, language: 'hi' | 'en') =>
+  wisprTranscribe: (audioBase64: string, language: 'hi' | 'en', signal?: AbortSignal) =>
     apiFetch<{
       ok: boolean;
       fallback: boolean;
@@ -114,6 +115,7 @@ export const api = {
     }>('/api/voice/wispr-transcribe', {
       method: 'POST',
       body: JSON.stringify({ audioBase64, language }),
+      signal,
     }),
 
   extractGrievance: (payload: {
@@ -142,14 +144,18 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  submitGrievance: (payload: {
-    extraction: ExtractionResult;
-    voiceTierUsed: string;
-    permissionConfirmed: boolean;
-  }) =>
+  submitGrievance: (
+    payload: {
+      extraction: ExtractionResult;
+      voiceTierUsed: string;
+      permissionConfirmed: boolean;
+    },
+    signal?: AbortSignal,
+  ) =>
     apiFetch<{ grievance: GrievanceRecord; message: string }>('/api/grievance/submit', {
       method: 'POST',
       body: JSON.stringify(payload),
+      signal,
     }),
 
   getGrievances: () => apiFetch<{ grievances: GrievanceRecord[] }>('/api/grievances'),
@@ -160,27 +166,31 @@ export const api = {
       { method: 'POST' },
     ),
 
-  conversationTurn: (payload: {
-    userMessage: string;
-    language: AppLanguage;
-    draftComplaint?: ConversationDraftState | null;
-    conversationHistory?: Array<{ role: 'user' | 'assistant'; text: string }>;
-    overrideLocation?: {
-      formattedAddress?: string;
-      ward?: string;
-      landmark?: string;
-      coordinates?: GpsCoordinates | null;
-    } | null;
-    gpsJustResolved?: boolean;
-    lastDispatchedGrievance?: {
-      trackingId: string;
-      department: string;
-      location: string;
-    } | null;
-  }) =>
+  conversationTurn: (
+    payload: {
+      userMessage: string;
+      language: AppLanguage;
+      draftComplaint?: ConversationDraftState | null;
+      conversationHistory?: Array<{ role: 'user' | 'assistant'; text: string }>;
+      overrideLocation?: {
+        formattedAddress?: string;
+        ward?: string;
+        landmark?: string;
+        coordinates?: GpsCoordinates | null;
+      } | null;
+      gpsJustResolved?: boolean;
+      lastDispatchedGrievance?: {
+        trackingId: string;
+        department: string;
+        location: string;
+      } | null;
+    },
+    signal?: AbortSignal,
+  ) =>
     apiFetch<ConversationTurnResponse>('/api/conversation/turn', {
       method: 'POST',
       body: JSON.stringify(payload),
+      signal,
     }),
 
   /**

@@ -1,4 +1,6 @@
+import crypto from 'node:crypto';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { isEndCallCommand } from '../../shared/endCallDetector';
 import type {
   CitizenProfile,
   ExtractionResult,
@@ -10,6 +12,7 @@ import type {
 import { extractCivicGrievance, isGeminiConfigured } from './geminiCivicAi';
 import {
   buildFormalLetters,
+  classifyCivicCategory,
   cleanIndianCivicTranscript,
   DEPARTMENT_MAP,
   extractLocationFromSpeech,
@@ -28,6 +31,7 @@ export type DialogueEmotion =
 
 export type UiActionType =
   | 'NONE'
+  | 'END_CALL'
   | 'REQUEST_GPS'
   | 'SEARCH_MAP'
   | 'OPEN_REVIEW_CARD'
@@ -66,8 +70,9 @@ export interface ConversationQuickReply {
 
 export interface DraftUpdatesSnapshot {
   citizen_name?: string;
-  category?: GrievanceCategory;
-  department?: string;
+  category?: GrievanceCategory | null;
+  department?: string | null;
+  issue_description?: string | null;
   location?: string;
   ward?: string;
   landmark?: string;
@@ -83,6 +88,9 @@ export interface UiActionCommand {
 
 export interface ConversationDraftState {
   stage?: ConversationStage;
+  category?: GrievanceCategory | null;
+  department?: string | null;
+  issue_description?: string | null;
   issueTranscript: string;
   locationText?: string;
   ward?: string;
@@ -102,6 +110,24 @@ export interface ConversationDraftState {
   pendingEditField?: 'location' | 'name' | 'problem' | null;
   extraction?: ExtractionResult | null;
   lastDispatchedTrackingId?: string | null;
+  completedActions?: string[];
+}
+
+export function createEmptyDraft(
+  stage: ConversationStage = 'greeting',
+  expects: DialogueExpectation = 'issue',
+): ConversationDraftState {
+  return {
+    stage,
+    category: null,
+    department: null,
+    issue_description: null,
+    issueTranscript: '',
+    expects,
+    categoryHint: undefined,
+    extraction: null,
+    completedActions: [],
+  };
 }
 
 export interface ConversationHistoryItem {
@@ -132,6 +158,7 @@ export interface HumanConversationInput {
 
 export interface HumanConversationResponse {
   // Primary Human-to-Human Conversational Contract
+  turn_id: string;
   spoken_reply: string;
   display_reply: string;
   emotion: DialogueEmotion;
@@ -161,6 +188,9 @@ const DEPT_HI_SHORT: Record<GrievanceCategory, string> = {
   Electricity: 'बिजली विभाग',
   'Sanitation & Waste': 'नगर निगम सफ़ाई विभाग',
   Streetlights: 'स्ट्रीटलाइट विभाग',
+  'Roads & Potholes': 'पी डब्ल्यू डी सड़क विभाग',
+  'Drainage & Sewer': 'नगर जल निकासी एवं सीवरेज बोर्ड',
+  'General Civic Issue': 'नगर निगम जन शिकायत प्रकोष्ठ',
   'Roads & Drainage': 'पी डब्ल्यू डी विभाग',
 };
 
@@ -169,6 +199,9 @@ const ISSUE_HI_SHORT: Record<GrievanceCategory, string> = {
   Electricity: 'बिजली जाने',
   'Sanitation & Waste': 'कचरे',
   Streetlights: 'बंद स्ट्रीटलाइट',
+  'Roads & Potholes': 'टूटी सड़क और गड्ढों',
+  'Drainage & Sewer': 'बंद नाली और सीवर',
+  'General Civic Issue': 'नागरिक समस्या',
   'Roads & Drainage': 'टूटी सड़क और नाली',
 };
 
@@ -467,16 +500,21 @@ function detectHumanCorrection(text: string): {
   return null;
 }
 
-function hasCivicIssueContent(text: string): boolean {
+function hasGeneralCivicIssueKeywords(text: string): boolean {
   const lower = text.toLowerCase();
   return (
-    /\b(paani|pani|water|pipeline|jal|tap|nal|tanker|bijli|electricity|power|transformer|light|kachra|garbage|waste|safai|badboo|sadak|road|pothole|gaddha|nali|drain|streetlight|khamba|pole|andhera|sewage|waterlogging|manhole|complaint|shikayat|problem|issue)\b/i.test(
+    /\b(complaint|shikayat|problem|issue|broken|damaged|stray|dogs?|noise|loudspeaker|park|bench|tree|fallen|encroachment|mosquito|fogging|parking|traffic|blocked|dirty|stinking|unsafe|hazard)\b/i.test(
       lower,
     ) ||
-    /(पानी|पेयजल|पाइपलाइन|नल|बिजली|ट्रांसफार्मर|लाइट|कचरा|कूड़ा|सफाई|सफ़ाई|गंदगी|बदबू|सड़क|सड़क|नाली|गड्ढा|स्ट्रीटलाइट|खंभा|अंधेरा|शिकायत|समस्या)/.test(
+    /(शिकायत|समस्या|परेशानी|दिक्कत|टूटा|टूटी|खराब|ख़राब|आवारा|कुत्ते|कुत्तों|शोर|लाउडस्पीकर|पार्क|पेड़|पेड़|अतिक्रमण|मच्छर|गंदगी|बंद|जाम)/.test(
       text,
     )
   );
+}
+
+function hasCivicIssueContent(text: string): boolean {
+  if (classifyCivicCategory(text).score > 0) return true;
+  return hasGeneralCivicIssueKeywords(text);
 }
 
 /**
@@ -594,6 +632,7 @@ function buildDraftSnapshot(
       citizen_name: extraction.citizen_name,
       category: extraction.category,
       department: extraction.department,
+      issue_description: draft.issue_description || extraction.cleaned_transcript || null,
       location: extraction.location || undefined,
       ward: extraction.ward || undefined,
       landmark: extraction.landmark || undefined,
@@ -602,10 +641,14 @@ function buildDraftSnapshot(
       gps_coordinates: extraction.gps_coordinates,
     };
   }
+  const activeCat = draft.category ?? draft.categoryHint ?? null;
+  const activeDept =
+    draft.department ?? (activeCat ? DEPARTMENT_MAP[activeCat].department : null);
   return {
     citizen_name: draft.citizenName,
-    category: draft.categoryHint,
-    department: draft.categoryHint ? DEPARTMENT_MAP[draft.categoryHint].department : undefined,
+    category: activeCat,
+    department: activeDept,
+    issue_description: draft.issue_description ?? (draft.issueTranscript || null),
     location: draft.locationText,
     ward: draft.ward,
     landmark: draft.landmark,
@@ -623,6 +666,8 @@ function applyUrgencyToExtraction(
     citizenName: extraction.citizen_name,
     citizenPhone: extraction.citizen_phone,
     category: extraction.category,
+    department: extraction.department,
+    issueDescription: extraction.cleaned_transcript,
     location: extraction.location,
     ward: extraction.ward,
     landmark: extraction.landmark,
@@ -690,11 +735,27 @@ function buildEmpatheticLocationQuestion(
     };
   }
 
+  if (extraction.category === 'Drainage & Sewer') {
+    return {
+      hi: 'अरे, बंद नाली और सीवर ओवरफ़्लो से तो बहुत गंदगी और दिक्कत होती है। ये किस मोहल्ले या गली की बात है?',
+      en: 'Blocked drains and sewer overflow are a major health hazard. Which lane or area is this happening in?',
+    };
+  }
+
+  if (extraction.category === 'Roads & Potholes' || extraction.category === 'Roads & Drainage') {
+    const connHi = pickConnector('hi', turnSeed);
+    const connEn = pickConnector('en', turnSeed);
+    return {
+      hi: `${connHi}, टूटी सड़क और गड्ढों से निकलना बहुत ख़तरनाक हो जाता है। आप किस रोड या मोहल्ले का नाम लिखवाएँगे?`,
+      en: `${connEn}, broken roads and potholes are a real safety hazard. Which road or locality is this in?`,
+    };
+  }
+
   const connHi = pickConnector('hi', turnSeed);
   const connEn = pickConnector('en', turnSeed);
   return {
-    hi: `${connHi}, टूटी सड़क और नाली से निकलना मुश्किल हो जाता है। आप किस मोहल्ले या वार्ड का नाम लिखवाएँगे?`,
-    en: `${connEn}, damaged roads and drains are a huge hazard. Which area or ward is this in?`,
+    hi: `${connHi}, मैंने आपकी समस्या ध्यान से नोट कर ली है। आप ये बताइए, ये किस मोहल्ले, गली या वार्ड की बात है?`,
+    en: `${connEn}, I've noted your concern carefully. Which locality, street, or ward is this happening in?`,
   };
 }
 
@@ -723,6 +784,7 @@ function makeResponse(params: {
     .filter(Boolean);
 
   return {
+    turn_id: `turn_${crypto.randomBytes(6).toString('hex')}`,
     spoken_reply: isHi ? params.hiSpoken : params.enSpoken,
     display_reply: isHi ? params.hiDisplay : params.enDisplay,
     emotion: params.emotion,
@@ -757,8 +819,9 @@ async function polishReplyWithGeminiIfActive(
   replyLang: 'hi' | 'en',
 ): Promise<HumanConversationResponse> {
   if (!isGeminiConfigured()) return baseline;
-  // Don't add extra latency on immediate dispatch/GPS/theme/PDF triggers
+  // Don't add extra latency on immediate dispatch/GPS/theme/PDF/end-call triggers
   if (
+    baseline.ui_action.type === 'END_CALL' ||
     baseline.ui_action.type === 'DISPATCH_COMPLAINT' ||
     baseline.ui_action.type === 'REQUEST_GPS' ||
     baseline.ui_action.type === 'DOWNLOAD_PDF' ||
@@ -850,12 +913,45 @@ export async function runHumanDialogueTurn(
   const recentGrievances = input.recentGrievances ?? [];
 
   const prevDraft: ConversationDraftState = input.draftComplaint
-    ? { ...input.draftComplaint }
-    : {
-        stage: 'greeting',
-        issueTranscript: '',
-        expects: 'issue',
-      };
+    ? {
+        ...createEmptyDraft(input.draftComplaint.stage || 'greeting', input.draftComplaint.expects || 'issue'),
+        ...input.draftComplaint,
+        category: input.draftComplaint.category ?? input.draftComplaint.categoryHint ?? null,
+        department:
+          input.draftComplaint.department ??
+          (input.draftComplaint.categoryHint
+            ? DEPARTMENT_MAP[input.draftComplaint.categoryHint]?.department ?? null
+            : null),
+        issue_description:
+          input.draftComplaint.issue_description ??
+          (input.draftComplaint.issueTranscript ? input.draftComplaint.issueTranscript : null),
+      }
+    : createEmptyDraft('greeting', 'issue');
+
+  // #1 HIGHEST PRIORITY: Dedicated END_CALL Intent (English + Hinglish + Devanagari)
+  // NEVER executes previous tasks, NEVER re-asks previous questions, NEVER reopens mic.
+  if (rawMessage && isEndCallCommand(rawMessage)) {
+    const hi = 'ठीक है, कॉल बंद कर दिया है। ज़रूरत हो तो फिर बोलिएगा।';
+    const en = 'Alright, ending the call now. Tap anytime if you need help.';
+    return makeResponse({
+      replyLang,
+      hiDisplay: hi,
+      hiSpoken: hi,
+      enDisplay: en,
+      enSpoken: en,
+      emotion: 'helpful',
+      stage: 'greeting',
+      intent: 'end_call',
+      expects: 'idle',
+      draftComplaint: createEmptyDraft('greeting', 'idle'),
+      extraction: null,
+      uiAction: { type: 'END_CALL' },
+      isReadyToConfirm: false,
+      shouldDispatch: false,
+      shouldReopenMic: false,
+      quickReplies: [],
+    });
+  }
 
   // 0. Live App Command: Theme Toggle ("डार्क मोड लगा दो" / "Switch to dark mode")
   const themeCmd = rawMessage ? detectThemeCommand(rawMessage) : null;
@@ -945,9 +1041,7 @@ export async function runHumanDialogueTurn(
       intent: 'download_pdf',
       expects: 'issue',
       draftComplaint: {
-        stage: 'greeting',
-        issueTranscript: '',
-        expects: 'issue',
+        ...createEmptyDraft('greeting', 'issue'),
         lastDispatchedTrackingId: trackingId,
       },
       extraction: null,
@@ -1135,7 +1229,7 @@ export async function runHumanDialogueTurn(
       stage: 'greeting',
       intent: 'goodbye',
       expects: 'idle',
-      draftComplaint: { stage: 'greeting', issueTranscript: '', expects: 'idle' },
+      draftComplaint: createEmptyDraft('greeting', 'idle'),
       extraction: null,
       uiAction: { type: 'NONE' },
       isReadyToConfirm: false,
@@ -1290,6 +1384,15 @@ export async function runHumanDialogueTurn(
       }
 
       if (correction.problem) {
+        const reclassified = classifyCivicCategory(correction.problem);
+        const nextCat: GrievanceCategory =
+          reclassified.category && reclassified.score > 0
+            ? reclassified.category
+            : 'General Civic Issue';
+        workingDraft.category = nextCat;
+        workingDraft.department = DEPARTMENT_MAP[nextCat].department;
+        workingDraft.categoryHint = nextCat;
+        workingDraft.issue_description = correction.problem;
         workingDraft.issueTranscript = correction.problem;
         if (workingExtraction) {
           workingExtraction = patchExtractedGrievance(
@@ -1399,6 +1502,14 @@ export async function runHumanDialogueTurn(
       expects: 'confirmation',
       draftComplaint: {
         ...prevDraft,
+        category: patched.category,
+        department: patched.department,
+        categoryHint: patched.category,
+        issue_description:
+          field === 'problem'
+            ? valueToApply
+            : prevDraft.issue_description ?? patched.cleaned_transcript,
+        issueTranscript: field === 'problem' ? valueToApply : prevDraft.issueTranscript,
         locationText: patched.location,
         citizenName: patched.citizen_name,
         coordinates: patched.gps_coordinates,
@@ -1418,7 +1529,10 @@ export async function runHumanDialogueTurn(
   }
 
   // 10. Confirming Dispatch ("हाँ भेज दो" vs "नहीं बदलो")
-  if (prevDraft.expects === 'confirmation' && prevDraft.extraction && rawMessage) {
+  // If the citizen introduces NEW civic problem keywords (e.g. "नहीं, बिजली नहीं आ रही"),
+  // do NOT trap them in ask_edit_field — fall through so Section 11 re-classifies immediately!
+  const confirmTurnHasNewProblem = rawMessage ? classifyCivicCategory(rawMessage).score > 0 : false;
+  if (prevDraft.expects === 'confirmation' && prevDraft.extraction && rawMessage && !confirmTurnHasNewProblem) {
     const yn = parseYesNo(rawMessage);
     if (yn === 'yes') {
       const hi = 'बढ़िया! अभी आपकी शिकायत विभाग के सर्वर पर भेज रहा हूँ...';
@@ -1489,9 +1603,16 @@ export async function runHumanDialogueTurn(
     }
   }
 
-  // 11. Progressive Slot Filling (Natural Conversation Gathering)
-  const workingDraft: ConversationDraftState = { ...prevDraft };
+  // 11. Progressive Slot Filling + Always-On Dynamic Re-Classification
+  // If we were in post_dispatch (previous complaint already sent) and user speaks a new issue,
+  // start a completely clean draft with category: null, department: null, issue_description: null.
+  const startingFreshAfterDispatch = inPostDispatch && Boolean(rawMessage);
+  const workingDraft: ConversationDraftState = startingFreshAfterDispatch
+    ? createEmptyDraft('gathering_issue', 'issue')
+    : { ...prevDraft, completedActions: [...(prevDraft.completedActions ?? [])] };
+
   let searchMapAction: UiActionCommand = { type: 'NONE' };
+  let switchedToCategory: GrievanceCategory | null = null;
 
   // Apply explicit overrideLocation (e.g. picked from Map modal)
   if (input.overrideLocation?.formattedAddress && !input.gpsJustResolved) {
@@ -1501,7 +1622,92 @@ export async function runHumanDialogueTurn(
     workingDraft.coordinates = input.overrideLocation.coordinates ?? workingDraft.coordinates ?? null;
   }
 
-  if (prevDraft.expects === 'gps_confirm') {
+  // ALWAYS re-classify on EVERY user turn whenever new problem keywords appear
+  // (NEVER skip classification just because workingDraft.category is already set!).
+  const freshCategoryCheck =
+    rawMessage && !input.gpsJustResolved
+      ? classifyCivicCategory(rawMessage)
+      : { category: null, score: 0 };
+
+  const previousCategory: GrievanceCategory | null =
+    workingDraft.category ?? workingDraft.categoryHint ?? workingDraft.extraction?.category ?? null;
+
+  const hasExplicitNewDomainProblem = Boolean(
+    freshCategoryCheck.category && freshCategoryCheck.score > 0,
+  );
+
+  // Also detect when user switches from an existing category (e.g. Water Supply)
+  // to a non-water General Civic Issue (e.g. stray dogs, fallen tree, loud noise, park issue)
+  const isSwitchToGeneralCivicIssue = Boolean(
+    !hasExplicitNewDomainProblem &&
+      rawMessage &&
+      !input.gpsJustResolved &&
+      previousCategory &&
+      previousCategory !== 'General Civic Issue' &&
+      prevDraft.expects !== 'location' &&
+      prevDraft.expects !== 'name' &&
+      prevDraft.expects !== 'gps_confirm' &&
+      hasGeneralCivicIssueKeywords(rawMessage),
+  );
+
+  if (hasExplicitNewDomainProblem && freshCategoryCheck.category) {
+    const newCat = freshCategoryCheck.category;
+    if (previousCategory && newCat !== previousCategory) {
+      switchedToCategory = newCat;
+    }
+    workingDraft.category = newCat;
+    workingDraft.department = DEPARTMENT_MAP[newCat].department;
+    workingDraft.categoryHint = newCat;
+    workingDraft.issue_description = rawMessage;
+    workingDraft.issueTranscript = rawMessage;
+    workingDraft.extraction = null;
+    workingDraft.urgencyOverride = null;
+
+    const { cleaned } = cleanIndianCivicTranscript(rawMessage);
+    const speechName = extractNameFromSpeech(cleaned);
+    if (speechName) workingDraft.citizenName = speechName;
+    const speechLoc = extractLocationFromSpeech(cleaned);
+    if (speechLoc.foundInSpeech) {
+      const geo = await resolveLocationGeocode(speechLoc.location);
+      workingDraft.locationText = geo.geocoded ? geo.formattedAddress : speechLoc.location;
+      workingDraft.ward = geo.ward || speechLoc.ward || workingDraft.ward;
+      workingDraft.landmark = geo.landmark || speechLoc.landmark || workingDraft.landmark;
+      workingDraft.coordinates = geo.coordinates ?? workingDraft.coordinates ?? null;
+      if (geo.geocoded && geo.coordinates) {
+        searchMapAction = {
+          type: 'SEARCH_MAP',
+          payload: {
+            query: speechLoc.location,
+            formattedAddress: geo.formattedAddress,
+            lat: geo.coordinates.lat,
+            lng: geo.coordinates.lng,
+          },
+        };
+      }
+    }
+  } else if (isSwitchToGeneralCivicIssue) {
+    const generalCat: GrievanceCategory = 'General Civic Issue';
+    switchedToCategory = generalCat;
+    workingDraft.category = generalCat;
+    workingDraft.department = DEPARTMENT_MAP[generalCat].department;
+    workingDraft.categoryHint = generalCat;
+    workingDraft.issue_description = rawMessage;
+    workingDraft.issueTranscript = rawMessage;
+    workingDraft.extraction = null;
+    workingDraft.urgencyOverride = null;
+
+    const { cleaned } = cleanIndianCivicTranscript(rawMessage);
+    const speechName = extractNameFromSpeech(cleaned);
+    if (speechName) workingDraft.citizenName = speechName;
+    const speechLoc = extractLocationFromSpeech(cleaned);
+    if (speechLoc.foundInSpeech) {
+      const geo = await resolveLocationGeocode(speechLoc.location);
+      workingDraft.locationText = geo.geocoded ? geo.formattedAddress : speechLoc.location;
+      workingDraft.ward = geo.ward || speechLoc.ward || workingDraft.ward;
+      workingDraft.landmark = geo.landmark || speechLoc.landmark || workingDraft.landmark;
+      workingDraft.coordinates = geo.coordinates ?? workingDraft.coordinates ?? null;
+    }
+  } else if (prevDraft.expects === 'gps_confirm') {
     const yn = parseYesNo(rawMessage);
     if (yn === 'no') {
       workingDraft.locationText = undefined;
@@ -1534,7 +1740,7 @@ export async function runHumanDialogueTurn(
     }
     // If yes -> keep pendingGpsLocation and proceed smoothly to name/confirmation!
     workingDraft.pendingGpsLocation = null;
-  } else if (prevDraft.expects === 'location' && prevDraft.issueTranscript) {
+  } else if (prevDraft.expects === 'location' && prevDraft.issueTranscript && !startingFreshAfterDispatch) {
     if (!input.overrideLocation?.formattedAddress && rawMessage) {
       const { cleaned } = cleanIndianCivicTranscript(rawMessage);
       const parsedLoc = extractLocationFromSpeech(cleaned);
@@ -1563,7 +1769,7 @@ export async function runHumanDialogueTurn(
         };
       }
     }
-  } else if (prevDraft.expects === 'name' && prevDraft.issueTranscript) {
+  } else if (prevDraft.expects === 'name' && prevDraft.issueTranscript && !startingFreshAfterDispatch) {
     if (isSkipName(rawMessage)) {
       workingDraft.nameSkipped = true;
       workingDraft.citizenName = 'Concerned Citizen';
@@ -1577,11 +1783,12 @@ export async function runHumanDialogueTurn(
       workingDraft.citizenName = parsedName || fallbackName || 'Concerned Citizen';
     }
   } else {
-    // New civic issue turn (or adding detail)
+    // New civic issue turn (non-keyword General Civic Issue or adding detail)
     if (rawMessage) {
-      workingDraft.issueTranscript = prevDraft.issueTranscript
-        ? `${prevDraft.issueTranscript}. ${rawMessage}`
+      workingDraft.issueTranscript = workingDraft.issueTranscript
+        ? `${workingDraft.issueTranscript}. ${rawMessage}`
         : rawMessage;
+      workingDraft.issue_description = workingDraft.issueTranscript;
     }
     const { cleaned } = cleanIndianCivicTranscript(rawMessage);
     const speechName = extractNameFromSpeech(cleaned);
@@ -1609,16 +1816,16 @@ export async function runHumanDialogueTurn(
     }
   }
 
-  // If no civic issue detected yet, gently clarify like a real human
+  // If no civic issue detected yet, gently clarify like a real human (keeping category/department/issue_description null!)
   if (
     !workingDraft.issueTranscript ||
     (!hasCivicIssueContent(workingDraft.issueTranscript) &&
-      workingDraft.issueTranscript.length < 18)
+      workingDraft.issueTranscript.length < 12)
   ) {
     const hi =
-      'माफ़ कीजिए, मैं ठीक से समझ नहीं पाया। क्या ये पानी, बिजली, कचरा, सड़क या स्ट्रीटलाइट की समस्या है? आराम से बताइए।';
+      'माफ़ कीजिए, मैं ठीक से समझ नहीं पाया। आप बिजली, कचरा, सड़क, नाली, स्ट्रीटलाइट, पानी या किसी भी नागरिक समस्या के बारे में आराम से बताइए।';
     const en =
-      "Sorry, I didn't quite catch that. Is this about water, electricity, garbage, roads, or streetlights?";
+      "Sorry, I didn't quite catch that. Tell me about any civic issue — electricity, garbage, roads, drains, streetlights, water, or anything else in your area.";
     return makeResponse({
       replyLang,
       hiDisplay: hi,
@@ -1629,21 +1836,30 @@ export async function runHumanDialogueTurn(
       stage: 'gathering_issue',
       intent: 'clarify',
       expects: 'issue',
-      draftComplaint: { ...workingDraft, issueTranscript: '', stage: 'gathering_issue', expects: 'issue' },
+      draftComplaint: {
+        ...workingDraft,
+        category: null,
+        department: null,
+        issue_description: null,
+        categoryHint: undefined,
+        issueTranscript: '',
+        stage: 'gathering_issue',
+        expects: 'issue',
+      },
       uiAction: { type: 'NONE' },
       isReadyToConfirm: false,
       shouldReopenMic: true,
       quickReplies: [
         {
-          labelHi: 'गली में 3 दिन से गंदा पानी आ रहा है',
-          labelEn: 'Dirty water in my lane for 3 days',
-          text: 'भाई तीन दिन से हमारी गली में गंदा पानी आ रहा है',
-          action: 'speak_reply',
-        },
-        {
           labelHi: 'सुबह से बिजली का ट्रांसफार्मर खराब है',
           labelEn: 'Transformer tripped since morning',
           text: 'सुबह से बिजली का ट्रांसफार्मर खराब हो गया है',
+          action: 'speak_reply',
+        },
+        {
+          labelHi: 'गली में 5 दिन से कचरा पड़ा है',
+          labelEn: 'Garbage uncollected for 5 days',
+          text: 'गली में पाँच दिन से कचरा नहीं उठा है और बदबू आ रही है',
           action: 'speak_reply',
         },
       ],
@@ -1684,14 +1900,47 @@ export async function runHumanDialogueTurn(
           coordinates: workingDraft.coordinates ?? null,
         }
       : null,
-    categoryHint: workingDraft.categoryHint,
+    categoryHint: workingDraft.category ?? workingDraft.categoryHint,
   });
 
   if (workingDraft.urgencyOverride) {
     extraction = applyUrgencyToExtraction(extraction, workingDraft.urgencyOverride);
   }
 
+  workingDraft.category = extraction.category;
+  workingDraft.department = extraction.department;
   workingDraft.categoryHint = extraction.category;
+  workingDraft.issue_description = workingDraft.issue_description || extraction.cleaned_transcript;
+
+  // Always guarantee formal_letter_en & formal_letter_hi are dynamically synced to active draft.department & draft.issue_description
+  const syncedLetters = buildFormalLetters({
+    citizenName: extraction.citizen_name,
+    citizenPhone: extraction.citizen_phone,
+    category: extraction.category,
+    department: workingDraft.department,
+    issueDescription: workingDraft.issue_description,
+    location: extraction.location,
+    ward: extraction.ward,
+    landmark: extraction.landmark,
+    duration: extraction.duration,
+    urgency: extraction.urgency,
+    summaryEn: extraction.cleaned_summary_en,
+    summaryHi: extraction.cleaned_summary_hi,
+    gpsCoordinates: extraction.gps_coordinates,
+  });
+  extraction = {
+    ...extraction,
+    department: workingDraft.department,
+    formal_letter_en: syncedLetters.formalLetterEn,
+    formal_letter_hi: syncedLetters.formalLetterHi,
+  };
+
+  const switchPrefixHi = switchedToCategory
+    ? `ठीक है, इसे ${DEPT_HI_SHORT[switchedToCategory]} (${DEPARTMENT_MAP[switchedToCategory].department}) की शिकायत के तौर पर नोट कर लिया है। `
+    : '';
+  const switchPrefixEn = switchedToCategory
+    ? `Got it, switched this to ${DEPARTMENT_MAP[switchedToCategory].department}. `
+    : '';
 
   // Slot 1: Missing Location -> Ask empathetically like a real human!
   if (extraction.location_missing) {
@@ -1729,10 +1978,10 @@ export async function runHumanDialogueTurn(
 
     const resp = makeResponse({
       replyLang,
-      hiDisplay: q.hi,
-      hiSpoken: q.hi,
-      enDisplay: q.en,
-      enSpoken: q.en,
+      hiDisplay: `${switchPrefixHi}${q.hi}`,
+      hiSpoken: `${switchPrefixHi}${q.hi}`,
+      enDisplay: `${switchPrefixEn}${q.en}`,
+      enSpoken: `${switchPrefixEn}${q.en}`,
       emotion: 'empathetic',
       stage: 'gathering_location',
       intent: 'ask_location',
@@ -1763,8 +2012,8 @@ export async function runHumanDialogueTurn(
     const connHi = pickConnector('hi', turnSeed);
     const connEn = pickConnector('en', turnSeed);
     const shortLoc = extraction.location.split(',').slice(0, 2).join(', ');
-    const hi = `${connHi}, ${shortLoc} नोट कर लिया। शिकायत पर आपका नाम क्या लिख दूँ? चाहें तो 'नाम छोड़ दो' बोल दीजिए।`;
-    const en = `${connEn}, noted ${shortLoc}. What name should I put on the letter? Or just say "skip name".`;
+    const hi = `${switchPrefixHi}${connHi}, ${shortLoc} नोट कर लिया। शिकायत पर आपका नाम क्या लिख दूँ? चाहें तो 'नाम छोड़ दो' बोल दीजिए।`;
+    const en = `${switchPrefixEn}${connEn}, noted ${shortLoc}. What name should I put on the letter? Or just say "skip name".`;
     const resp = makeResponse({
       replyLang,
       hiDisplay: hi,
@@ -1823,8 +2072,8 @@ export async function runHumanDialogueTurn(
           .replace(/(\d+)\s*days?/i, '$1 दिन से')}`
       : '';
 
-  const hi = `मैंने ${deptHi} के लिए आपकी औपचारिक शिकायत तैयार कर दी है — ${shortLoc} में${durPhraseHi} ${issueHi} के लिए। क्या मैं इसे अभी सर्वर पर भेज दूँ?`;
-  const en = `I've drafted your official complaint for ${extraction.department} regarding ${extraction.category} at ${shortLoc}. Should I go ahead and dispatch it now?`;
+  const hi = `${switchPrefixHi}मैंने ${deptHi} के लिए आपकी औपचारिक शिकायत तैयार कर दी है — ${shortLoc} में${durPhraseHi} ${issueHi} के लिए। क्या मैं इसे अभी सर्वर पर भेज दूँ?`;
+  const en = `${switchPrefixEn}I've drafted your official complaint for ${extraction.department} regarding ${extraction.category} at ${shortLoc}. Should I go ahead and dispatch it now?`;
 
   const resp = makeResponse({
     replyLang,

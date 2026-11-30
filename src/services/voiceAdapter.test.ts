@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   downsampleFloat32,
   encodePcm16Wav,
+  isEndCall,
   parseSpokenConfirmation,
 } from './voiceAdapter';
 
@@ -39,4 +40,40 @@ test('parseSpokenConfirmation recognizes Hindi, Hinglish, and English approve/re
   assert.equal(parseSpokenConfirmation('Nahi ruko, jagah badalna hai'), 'reject');
   assert.equal(parseSpokenConfirmation('No wait edit details'), 'reject');
   assert.equal(parseSpokenConfirmation('hmm maybe later'), 'unknown');
+});
+
+test('isEndCall matches English, Hinglish, and Devanagari hang-up commands and ignores normal civic complaints', () => {
+  const positiveCases = [
+    'end call',
+    'Please end the call now.',
+    'hang up',
+    'stop call',
+    'Bye!',
+    'call band karo',
+    'call end kar do',
+    'call kaat do',
+    'band karo',
+    'bas itna hi',
+    'एंड कॉल',
+    'एंड द कॉल',
+    'कॉल बंद करो',
+    'कॉल काट दो',
+    'बंद करो।',
+    'बस इतना ही',
+  ];
+  for (const phrase of positiveCases) {
+    assert.equal(isEndCall(phrase), true, `Expected isEndCall("${phrase}") to be true`);
+  }
+
+  const negativeCases = [
+    '',
+    'भाई तीन दिन से हमारी गली में गंदा पानी आ रहा है',
+    'सुबह से बिजली का ट्रांसफार्मर खराब हो गया है',
+    'स्ट्रीटलाइट एक हफ्ते से बंद है',
+    'Sardarpura Jodhpur mein pothole hai',
+    'Switch to dark mode',
+  ];
+  for (const phrase of negativeCases) {
+    assert.equal(isEndCall(phrase), false, `Expected isEndCall("${phrase}") to be false`);
+  }
 });

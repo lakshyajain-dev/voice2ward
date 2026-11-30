@@ -1,6 +1,11 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type { CitizenProfile, ExtractionResult, GpsCoordinates, GrievanceCategory } from '../types';
-import { DEPARTMENT_MAP, extractGrievanceLocally } from './localCivicNlp';
+import {
+  buildFormalLetters,
+  classifyCivicCategory,
+  DEPARTMENT_MAP,
+  extractGrievanceLocally,
+} from './localCivicNlp';
 
 // Circuit breaker: if the configured key is rejected as invalid by Gemini, stop retrying it
 // and seamlessly stay on the Local Civic AI Engine (zero-key mode) for instant responses.
@@ -157,11 +162,22 @@ Task:
     const parsed = JSON.parse(rawText) as Partial<ExtractionResult>;
 
     const validCategories = Object.keys(DEPARTMENT_MAP) as GrievanceCategory[];
-    const category: GrievanceCategory =
+    const keywordMatch = classifyCivicCategory(params.transcript);
+    let category: GrievanceCategory =
       parsed.category && validCategories.includes(parsed.category as GrievanceCategory)
         ? (parsed.category as GrievanceCategory)
         : localBaseline.category;
-    const routing = DEPARTMENT_MAP[category];
+
+    // Never allow Water Supply unless explicit water keywords actually appear in the transcript
+    if (category === 'Water Supply' && keywordMatch.category !== 'Water Supply') {
+      category = localBaseline.category;
+    }
+    // If explicit non-water civic keywords were detected locally, trust them over a conflicting guess
+    if (keywordMatch.category && keywordMatch.score > 0 && category !== keywordMatch.category) {
+      category = keywordMatch.category;
+    }
+
+    const routing = DEPARTMENT_MAP[category] ?? DEPARTMENT_MAP['General Civic Issue'];
     const urgency =
       parsed.urgency === 'Low' || parsed.urgency === 'Medium' || parsed.urgency === 'High'
         ? parsed.urgency
@@ -173,28 +189,66 @@ Task:
         ? parsed.location_missing && finalLocation.length === 0
         : finalLocation.length === 0;
 
+    const cleanedTranscript = parsed.cleaned_transcript || localBaseline.cleaned_transcript;
+    const summaryEn = parsed.cleaned_summary_en || localBaseline.cleaned_summary_en;
+    const summaryHi = parsed.cleaned_summary_hi || localBaseline.cleaned_summary_hi;
+    const citizenName = parsed.citizen_name?.trim() || localBaseline.citizen_name;
+    const citizenPhone = parsed.citizen_phone?.trim() || localBaseline.citizen_phone;
+    const ward = parsed.ward?.trim() || localBaseline.ward;
+    const landmark = parsed.landmark?.trim() || localBaseline.landmark;
+    const duration = parsed.duration?.trim() || localBaseline.duration;
+
+    // Ensure formal letters always reflect the active department & issue_description
+    const categoryOverridden = parsed.category !== category;
+    const dynamicLetters = buildFormalLetters({
+      citizenName,
+      citizenPhone,
+      category,
+      department: routing.department,
+      issueDescription: cleanedTranscript,
+      location: finalLocation,
+      ward,
+      landmark,
+      duration,
+      urgency,
+      summaryEn,
+      summaryHi,
+      gpsCoordinates: localBaseline.gps_coordinates,
+    });
+
+    const formalLetterEn =
+      !categoryOverridden &&
+      parsed.formal_letter_en &&
+      parsed.formal_letter_en.includes(routing.department)
+        ? parsed.formal_letter_en
+        : dynamicLetters.formalLetterEn;
+    const formalLetterHi =
+      !categoryOverridden && parsed.formal_letter_hi
+        ? parsed.formal_letter_hi
+        : dynamicLetters.formalLetterHi;
+
     return {
       ...localBaseline,
-      cleaned_transcript: parsed.cleaned_transcript || localBaseline.cleaned_transcript,
+      cleaned_transcript: cleanedTranscript,
       cleanup_notes:
         Array.isArray(parsed.cleanup_notes) && parsed.cleanup_notes.length > 0
           ? parsed.cleanup_notes
           : localBaseline.cleanup_notes,
-      citizen_name: parsed.citizen_name?.trim() || localBaseline.citizen_name,
-      citizen_phone: parsed.citizen_phone?.trim() || localBaseline.citizen_phone,
+      citizen_name: citizenName,
+      citizen_phone: citizenPhone,
       category,
       department: routing.department,
       authority_endpoint: routing.authorityEndpoint,
       location: finalLocation,
-      ward: parsed.ward?.trim() || localBaseline.ward,
-      landmark: parsed.landmark?.trim() || localBaseline.landmark,
+      ward,
+      landmark,
       location_missing: locationMissing,
-      duration: parsed.duration?.trim() || localBaseline.duration,
+      duration,
       urgency,
-      cleaned_summary_en: parsed.cleaned_summary_en || localBaseline.cleaned_summary_en,
-      cleaned_summary_hi: parsed.cleaned_summary_hi || localBaseline.cleaned_summary_hi,
-      formal_letter_en: parsed.formal_letter_en || localBaseline.formal_letter_en,
-      formal_letter_hi: parsed.formal_letter_hi || localBaseline.formal_letter_hi,
+      cleaned_summary_en: summaryEn,
+      cleaned_summary_hi: summaryHi,
+      formal_letter_en: formalLetterEn,
+      formal_letter_hi: formalLetterHi,
       engine_used: 'gemini-api',
       engine_notice: 'Powered by Gemini Civic AI (gemini-4-hydrogen)',
     };

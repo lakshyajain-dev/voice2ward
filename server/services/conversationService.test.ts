@@ -268,4 +268,93 @@ test('Human call supports conversational GPS request & live dark theme voice com
   assert.equal(gpsTurn.ui_action.type, 'REQUEST_GPS');
 });
 
+test('2-way conversation starts with null category/department and never defaults non-water complaints to Water Supply', async () => {
+  // Empty draft starts with nulls
+  const initial = await handleConversationTurn({
+    userMessage: 'नमस्ते',
+    language: 'hi',
+  });
+  assert.equal(initial.draftComplaint.category, null);
+  assert.equal(initial.draftComplaint.department, null);
+  assert.equal(initial.draftComplaint.issue_description, null);
+
+  // Turn with Electricity issue
+  const elecTurn = await handleConversationTurn({
+    userMessage: 'बिजली का ट्रांसफार्मर खराब है और लाइट नहीं आ रही',
+    language: 'hi',
+    draftComplaint: initial.draftComplaint,
+  });
+  assert.equal(elecTurn.draftComplaint.category, 'Electricity');
+  assert.equal(elecTurn.draftComplaint.department, 'Electricity DISCOM');
+  assert.equal(elecTurn.draft_updates.category, 'Electricity');
+  assert.equal(elecTurn.draft_updates.department, 'Electricity DISCOM');
+
+  // Turn with Road Pothole issue (never Water Supply)
+  const roadTurn = await handleConversationTurn({
+    userMessage: 'सड़क पर बहुत बड़ा गड्ढा है और गाड़ियां फंस रही हैं',
+    language: 'hi',
+  });
+  assert.equal(roadTurn.draftComplaint.category, 'Roads & Potholes');
+  assert.equal(roadTurn.draftComplaint.department, 'Public Works Department (PWD)');
+
+  // Turn with Sanitation issue (never Water Supply)
+  const sanTurn = await handleConversationTurn({
+    userMessage: 'कचरा नहीं उठा है और बहुत बदबू आ रही है',
+    language: 'hi',
+  });
+  assert.equal(sanTurn.draftComplaint.category, 'Sanitation & Waste');
+  assert.equal(sanTurn.draftComplaint.department, 'Municipal Sanitation Wing');
+
+  // Turn with Drainage issue (never Water Supply)
+  const drnTurn = await handleConversationTurn({
+    userMessage: 'नाली का पानी ओवरफ्लो होकर सड़क पर भर गया है',
+    language: 'hi',
+  });
+  assert.equal(drnTurn.draftComplaint.category, 'Drainage & Sewer');
+  assert.equal(drnTurn.draftComplaint.department, 'Municipal Drainage Board');
+
+  // Turn with Streetlight issue (never Water Supply)
+  const stlTurn = await handleConversationTurn({
+    userMessage: 'गली का खंभा और स्ट्रीटलाइट बंद पड़ी है',
+    language: 'hi',
+  });
+  assert.equal(stlTurn.draftComplaint.category, 'Streetlights');
+  assert.equal(stlTurn.draftComplaint.department, 'Municipal Streetlight Division');
+
+  // Mid-conversation re-classification: citizen starts with Water Supply, then switches to Electricity
+  const waterStart = await handleConversationTurn({
+    userMessage: 'नल में गंदा पानी आ रहा है',
+    language: 'hi',
+  });
+  assert.equal(waterStart.draftComplaint.category, 'Water Supply');
+  assert.equal(waterStart.draftComplaint.department, 'Municipal Jal Board');
+
+  const switchedToElec = await handleConversationTurn({
+    userMessage: 'नहीं, पानी छोड़िए, पहले बिजली का ट्रांसफार्मर ठीक करवाइए, वो उड़ गया है',
+    language: 'hi',
+    draftComplaint: waterStart.draftComplaint,
+  });
+  assert.equal(switchedToElec.draftComplaint.category, 'Electricity');
+  assert.equal(switchedToElec.draftComplaint.department, 'Electricity DISCOM');
+  assert.ok(switchedToElec.spoken_reply.includes('विद्युत वितरण') || switchedToElec.spoken_reply.includes('बिजली'));
+});
+
+test('2-way conversation immediately terminates on end-call commands without repeating tasks', async () => {
+  const end1 = await handleConversationTurn({
+    userMessage: 'end the call',
+    language: 'en',
+  });
+  assert.equal(end1.ui_action.type, 'END_CALL');
+  assert.equal(end1.shouldReopenMic, false);
+  assert.equal(end1.draftComplaint.category, null);
+
+  const end2 = await handleConversationTurn({
+    userMessage: 'कॉल बंद करो',
+    language: 'hi',
+  });
+  assert.equal(end2.ui_action.type, 'END_CALL');
+  assert.equal(end2.shouldReopenMic, false);
+});
+
+
 

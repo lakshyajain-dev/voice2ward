@@ -34,8 +34,8 @@ export const DEPARTMENT_MAP: Record<GrievanceCategory, DepartmentRouting> = {
   },
   'Sanitation & Waste': {
     category: 'Sanitation & Waste',
-    department: 'Municipal Corporation - Sanitation Wing',
-    departmentHi: 'नगर निगम (स्वच्छता प्रभाग)',
+    department: 'Municipal Sanitation Wing',
+    departmentHi: 'नगर स्वच्छता प्रभाग (Municipal Sanitation Wing)',
     authorityEndpoint: 'https://grievance.municipal.gov.in/api/v1/sanitation',
     authorityTitleEn: 'The Sanitary Inspector',
     authorityTitleHi: 'स्वच्छता निरीक्षक',
@@ -58,16 +58,16 @@ export const DEPARTMENT_MAP: Record<GrievanceCategory, DepartmentRouting> = {
   },
   'Drainage & Sewer': {
     category: 'Drainage & Sewer',
-    department: 'Municipal Drainage & Sewerage Board',
-    departmentHi: 'नगर जल निकासी एवं सीवरेज बोर्ड',
+    department: 'Municipal Drainage Board',
+    departmentHi: 'नगर जल निकासी बोर्ड (Municipal Drainage Board)',
     authorityEndpoint: 'https://grievance.municipal.gov.in/api/v1/drainage',
     authorityTitleEn: 'The Executive Engineer (Drainage & Sewerage)',
     authorityTitleHi: 'अधिशासी अभियंता (जल निकासी एवं सीवरेज)',
   },
   'General Civic Issue': {
     category: 'General Civic Issue',
-    department: 'Municipal Corporation - Public Grievance Cell',
-    departmentHi: 'नगर निगम (जन शिकायत प्रकोष्ठ)',
+    department: 'Municipal Public Grievance Cell',
+    departmentHi: 'नगर जन शिकायत प्रकोष्ठ (Municipal Public Grievance Cell)',
     authorityEndpoint: 'https://grievance.municipal.gov.in/api/v1/general',
     authorityTitleEn: 'The Municipal Commissioner (Public Grievance Cell)',
     authorityTitleHi: 'नगर आयुक्त (जन शिकायत प्रकोष्ठ)',
@@ -221,13 +221,14 @@ export interface CategoryScoreOutcome {
 export function classifyCivicCategory(text: string): CategoryScoreOutcome {
   const lower = text.toLowerCase();
 
+  // Keep Water Supply LAST in key insertion order so it NEVER wins any tie by default.
   const scores: Record<GrievanceCategory, number> = {
-    'Water Supply': 0,
+    Streetlights: 0,
     Electricity: 0,
     'Sanitation & Waste': 0,
-    Streetlights: 0,
-    'Roads & Potholes': 0,
     'Drainage & Sewer': 0,
+    'Roads & Potholes': 0,
+    'Water Supply': 0,
     'General Civic Issue': 0,
     'Roads & Drainage': 0,
   };
@@ -238,8 +239,10 @@ export function classifyCivicCategory(text: string): CategoryScoreOutcome {
       text,
     );
 
-  // Exclude "waterlogging" from triggering Water Supply (it belongs to Drainage & Sewer!)
-  const textWithoutWaterlogging = lower.replace(/\bwater\s*logg(?:ing|ed)\b/gi, ' ');
+  // Exclude drainage/waterlogging compounds so "waterlogging" / "जलभराव" / "जल निकासी" NEVER trigger Water Supply
+  const waterHaystack = lower
+    .replace(/\bwater\s*logg(?:ing|ed)\b/gi, ' ')
+    .replace(/(?:जलभराव|जल\s*निकासी|गटर\s*का\s*पानी|नाली\s*का\s*पानी|सीवर\s*का\s*पानी)/g, ' ');
 
   const rules: Array<[GrievanceCategory, RegExp, number, string?]> = [
     [
@@ -259,7 +262,7 @@ export function classifyCivicCategory(text: string): CategoryScoreOutcome {
     ],
     [
       'Drainage & Sewer',
-      /\b(nali|naali|nala|naala|drain|drainage|sewer|sewage|gutter|manhole|overflow|waterlogging|water\s*logged|choked)\b|(नाली|नाला|सीवर|सीवरेज|गटर|मेनहोल|जलभराव|जाम\s*नाली|गंदा\s*नाला)/gi,
+      /\b(nali|naali|nala|naala|drain|drainage|sewer|sewage|gutter|manhole|overflow|waterlogging|water\s*logged|choked)\b|(नाली|नालियाँ|नालियां|नाला|सीवर|सीवरेज|गटर|मेनहोल|जलभराव|जाम\s*नाली|गंदा\s*नाला)/gi,
       4,
     ],
     [
@@ -269,9 +272,9 @@ export function classifyCivicCategory(text: string): CategoryScoreOutcome {
     ],
     [
       'Water Supply',
-      /\b(paani|pani|drinking\s+water|water\s+supply|dirty\s+water|contaminated\s+water|no\s+water|water\s+leak|water\s+pipe|water|jal|tap|nal|pipeline|tanker|ganda\s+paani)\b|(गंदा\s*पानी|दूषित\s*पानी|पानी|पेयजल|जल\s*आपूर्ति|जल|नल|पाइपलाइन|पाइप|टैंकर)/gi,
+      /\b(paani|pani|drinking\s+water|water\s+supply|dirty\s+water|contaminated\s+water|no\s+water|water\s+leak|water\s+pipe|water|jal|tap|nal|pipeline|tanker|ganda\s+paani)\b|(गंदा\s*पानी|दूषित\s*पानी|पानी|पेयजल|जल\s*आपूर्ति|पाइपलाइन|पाइप|टैंकर)|(?:^|[\s,।.!?])(?:जल|नल)(?=$|[\s,।.!?])/gi,
       4,
-      textWithoutWaterlogging,
+      waterHaystack,
     ],
   ];
 
@@ -283,15 +286,27 @@ export function classifyCivicCategory(text: string): CategoryScoreOutcome {
     }
   }
 
-  // Standalone "light" / "लाइट" / "अंधेरा" counts for Electricity only when NOT a streetlight issue
+  // Standalone "light" / "लाइट" / "अंधेरा" counts for Electricity when NOT a streetlight issue
   if (!hasStreetlightContext) {
     const bareLight = lower.match(/\b(light|cut)\b|(लाइट|अंधेरा|अँधेरा)/gi);
     if (bareLight) {
-      scores.Electricity += bareLight.length * 2;
+      scores.Electricity += bareLight.length * 4;
     }
   } else {
     // Boost Streetlights over Electricity when explicit streetlight terms exist
     scores.Streetlights += 3;
+  }
+
+  // When explicit drain/sewer/waterlogging terms are present alongside "water/पानी",
+  // ensure Drainage & Sewer outranks Water Supply (e.g. "नाली जाम है और पानी भर गया है").
+  if (scores['Drainage & Sewer'] > 0 && scores['Water Supply'] > 0) {
+    const hasWaterSupplySource =
+      /\b(drinking\s+water|tap|nal|pipeline|tanker|water\s+supply)\b|(पेयजल|जल\s*आपूर्ति|पाइपलाइन|टैंकर)|(?:^|[\s,।.!?])नल(?=$|[\s,।.!?])/i.test(
+        waterHaystack,
+      );
+    if (!hasWaterSupplySource) {
+      scores['Drainage & Sewer'] += 4;
+    }
   }
 
   let best: GrievanceCategory | null = null;
@@ -317,6 +332,12 @@ export function detectCategory(text: string, hintCategory?: GrievanceCategory): 
     return scored.category;
   }
   if (hintCategory && DEPARTMENT_MAP[hintCategory]) {
+    if (hintCategory === 'Water Supply') {
+      const hasWater =
+        /\b(paani|pani|water|jal|nal|pipeline|tanker)\b|(पानी|जल|नल|पाइपलाइन)/i.test(text);
+      if (hasWater) return 'Water Supply';
+      return 'General Civic Issue';
+    }
     return hintCategory;
   }
   return 'General Civic Issue';
@@ -651,6 +672,8 @@ export function buildFormalLetters(params: {
   citizenName: string;
   citizenPhone: string;
   category: GrievanceCategory;
+  department?: string | null;
+  issueDescription?: string | null;
   location: string;
   ward: string;
   landmark: string;
@@ -660,7 +683,14 @@ export function buildFormalLetters(params: {
   summaryHi: string;
   gpsCoordinates: GpsCoordinates | null;
 }): { formalLetterEn: string; formalLetterHi: string } {
-  const routing = DEPARTMENT_MAP[params.category];
+  const routing = DEPARTMENT_MAP[params.category] ?? DEPARTMENT_MAP['General Civic Issue'];
+  const activeDepartmentEn = params.department?.trim() || routing.department;
+  const activeDepartmentHi =
+    params.department?.trim() && params.department.trim() !== routing.department
+      ? params.department.trim()
+      : routing.departmentHi;
+  const activeIssueDesc = params.issueDescription?.trim() || '';
+
   const todayEn = new Date().toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'long',
@@ -683,11 +713,20 @@ export function buildFormalLetters(params: {
   const phoneLineEn = params.citizenPhone ? `\nContact Number: ${params.citizenPhone}` : '';
   const phoneLineHi = params.citizenPhone ? `\nसंपर्क नंबर: ${params.citizenPhone}` : '';
 
+  const reportedDetailEn =
+    activeIssueDesc && !params.summaryEn.includes(activeIssueDesc)
+      ? `\n\nReported Issue Details: "${activeIssueDesc}"`
+      : '';
+  const reportedDetailHi =
+    activeIssueDesc && !params.summaryHi.includes(activeIssueDesc)
+      ? `\n\nशिकायत का मुख्य विवरण: "${activeIssueDesc}"`
+      : '';
+
   const formalLetterEn = `Date: ${todayEn}
 
 To,
 ${routing.authorityTitleEn},
-${routing.department}${wardLine}
+${activeDepartmentEn}${wardLine}
 
 Subject: ${params.urgency === 'High' ? 'Urgent' : 'Formal'} Civic Grievance regarding ${params.category} at ${locDisplay}
 
@@ -695,9 +734,11 @@ Respected Sir/Madam,
 
 I am writing to respectfully bring to your attention a civic issue affecting residents at ${locDisplay}${params.landmark ? ` (Landmark: ${params.landmark})` : ''}.
 
-${params.summaryEn} This issue has persisted${params.duration !== 'Ongoing' ? ` (${params.duration})` : ' continuously'} and is causing significant inconvenience to local residents, children, and senior citizens.
+${params.summaryEn}${reportedDetailEn}
 
-I kindly request your department to inspect the site at the earliest, assign a ward field team, and resolve this grievance within the stipulated service timeline.
+This issue has persisted${params.duration !== 'Ongoing' ? ` (${params.duration})` : ' continuously'} and is causing significant inconvenience to local residents, children, and senior citizens.
+
+I kindly request ${activeDepartmentEn} to inspect the site at the earliest, assign a ward field team, and resolve this grievance within the stipulated service timeline.
 
 Citizen Details:
 Name: ${params.citizenName}${phoneLineEn}
@@ -713,7 +754,7 @@ ${params.citizenName}`;
 
 सेवा में,
 ${routing.authorityTitleHi},
-${routing.departmentHi}${wardLine}
+${activeDepartmentHi}${wardLine}
 
 विषय: ${locDisplay} में ${params.category} से संबंधित नागरिक शिकायत।
 
@@ -721,9 +762,11 @@ ${routing.departmentHi}${wardLine}
 
 सविनय निवेदन है कि ${locDisplay}${params.landmark ? ` (समीप: ${params.landmark})` : ''} में स्थानीय निवासियों को एक गंभीर नागरिक समस्या का सामना करना पड़ रहा है।
 
-${params.summaryHi} इस स्थिति के कारण स्थानीय परिवारों, बच्चों और वरिष्ठ नागरिकों को अत्यधिक असुविधा हो रही है।
+${params.summaryHi}${reportedDetailHi}
 
-अतः आपसे विनम्र अनुरोध है कि शीघ्र ही संबंधित वार्ड अधिकारी एवं तकनीकी टीम को भेजकर इस समस्या का स्थायी समाधान सुनिश्चित किया जाए।
+इस स्थिति के कारण स्थानीय परिवारों, बच्चों और वरिष्ठ नागरिकों को अत्यधिक असुविधा हो रही है।
+
+अतः आपसे विनम्र अनुरोध है कि ${activeDepartmentHi} की ओर से शीघ्र ही संबंधित वार्ड अधिकारी एवं तकनीकी टीम को भेजकर इस समस्या का स्थायी समाधान सुनिश्चित किया जाए।
 
 नागरिक विवरण:
 नाम: ${params.citizenName}${phoneLineHi}
@@ -797,6 +840,8 @@ export function extractGrievanceLocally(input: LocalExtractionInput): Extraction
     citizenName,
     citizenPhone,
     category,
+    department: routing.department,
+    issueDescription: cleaned,
     location: finalLocation,
     ward: finalWard,
     landmark: finalLandmark,
@@ -891,6 +936,8 @@ export function patchExtractedGrievance(
     citizenName: updated.citizen_name,
     citizenPhone: updated.citizen_phone,
     category: updated.category,
+    department: updated.department,
+    issueDescription: updated.cleaned_transcript,
     location: updated.location,
     ward: updated.ward,
     landmark: updated.landmark,

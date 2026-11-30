@@ -119,6 +119,31 @@ export function parseSpokenConfirmation(transcript: string): ConfirmationIntent 
   return 'unknown';
 }
 
+const END_CALL_PATTERNS: RegExp[] = [
+  // English phrases
+  /\b(?:end\s+(?:the\s+)?call|hang\s*up|stop\s+(?:the\s+)?call|stop\s+listening|cut\s+(?:the\s+)?call|disconnect(?:\s+(?:the\s+)?call)?|close\s+(?:the\s+)?call|cancel\s+(?:the\s+)?call|good\s*bye|bye\s+bye|bye|that\s*'?s\s+all|thats\s+all)\b/i,
+  // Hinglish phrases
+  /\b(?:call\s+band(?:\s+karo|\s+kar\s+do)?|call\s+end(?:\s+karo|\s+kar\s+do)?|call\s+ka+t(?:\s+do|\s+karo)?|band\s+karo|band\s+kar\s+do|bas\s+itna\s+hi|phone\s+rakho|phone\s+rakh\s+do|baat\s+khatam|alvida)\b/i,
+  // Devanagari Hindi & hi-IN English transliterations
+  /(?:एंड\s*द\s*कॉल|एंड\s*कॉल|कॉल\s*एंड|कॉल\s*बंद|कॉल\s*काट|कॉल\s*खत्म|कॉल\s*ख़त्म|कॉल\s*रोक|बंद\s*करो|बंद\s*कर\s*दो|बस\s*इतना\s*ही|फोन\s*रखो|फ़ोन\s*रखो|बात\s*खत्म|बात\s*ख़त्म|अलविदा|हैंग\s*अप|हेंग\s*अप|डिस्कनेक्ट)/,
+  // Standalone Devanagari "बाय" / "बाय बाय"
+  /(?:^|\s)बाय(?:\s+बाय)?(?:\s|$)/,
+];
+
+/**
+ * Checks whether spoken or typed user input is a hang-up / end-call command
+ * in English, Hinglish, or Devanagari Hindi (including Chrome hi-IN transliterations).
+ */
+export function isEndCall(text: string): boolean {
+  const normalized = text
+    .toLowerCase()
+    .replace(/[.,!?।;:"'()[\]{}—–-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized) return false;
+  return END_CALL_PATTERNS.some((pattern) => pattern.test(normalized));
+}
+
 /**
  * Modular WebSocket streaming helper for Wispr Flow Live API
  * (`wss://platform-api.wisprflow.ai/api/v1/dash/ws`).
@@ -234,6 +259,7 @@ export interface CaptureOptions {
   recordWavForWispr?: boolean;
   onAmplitude?: (level: number) => void;
   onInterimTranscript?: (text: string) => void;
+  onEndCallDetected?: (transcript: string) => void;
   onAutoCommit?: (result: { transcript: string; audioBase64?: string }) => void;
   onSilenceTimeout?: () => void;
   onError?: (reason: string) => void;
@@ -368,11 +394,14 @@ export async function startBrowserVoiceCapture(
 
   if (SpeechCtor) {
     try {
+      // Always create a fresh single-turn SpeechRecognition instance with continuous = false
+      // so stale results from previous turns can never accumulate or repeat old tasks.
       recognition = new SpeechCtor();
       recognition.lang = options.language === 'en' ? 'en-IN' : 'hi-IN';
-      recognition.continuous = true;
+      recognition.continuous = false;
       recognition.interimResults = true;
       recognition.onresult = (event) => {
+        if (stopped) return;
         heardSpeech = true;
         let nextInterim = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -387,32 +416,51 @@ export async function startBrowserVoiceCapture(
         interimTranscript = nextInterim;
         const combined = `${finalTranscript}${interimTranscript}`.trim();
         if (combined) {
+          // Immediately intercept hang-up commands before any timer or backend call
+          if (isEndCall(combined)) {
+            cleanup(true);
+            options.onEndCallDetected?.(combined);
+            return;
+          }
           resetSilenceWatchdog();
           resetAutoCommitTimer();
           options.onInterimTranscript?.(combined);
         }
       };
       recognition.onerror = (event) => {
+        if (stopped) return;
         if (event.error === 'no-speech') {
           if (!finalTranscript && !interimTranscript) {
-            cleanup();
+            cleanup(false);
             options.onSilenceTimeout?.();
           }
         } else if (event.error !== 'aborted') {
+          cleanup(true);
           options.onError?.(`Microphone speech error: ${event.error}`);
         }
       };
       recognition.onend = () => {
-        // If browser recognition ends naturally after capturing speech in hands-free mode, commit cleanly
-        if (!stopped && autoCommitMs > 0 && options.onAutoCommit) {
-          const combined = `${finalTranscript} ${interimTranscript}`.trim();
-          if (combined) {
-            cleanup();
+        if (stopped) return;
+        const combined = `${finalTranscript} ${interimTranscript}`.trim();
+        if (combined) {
+          if (isEndCall(combined)) {
+            cleanup(true);
+            options.onEndCallDetected?.(combined);
+            return;
+          }
+          if (options.onAutoCommit) {
+            cleanup(false);
             options.onAutoCommit({
               transcript: combined,
               audioBase64: buildAudioBase64(),
             });
+            return;
           }
+        }
+        // Single-turn recognition ended with no speech -> treat cleanly as silence timeout
+        if (!heardSpeech && !combined) {
+          cleanup(false);
+          options.onSilenceTimeout?.();
         }
       };
       recognition.start();
@@ -425,17 +473,38 @@ export async function startBrowserVoiceCapture(
     );
   }
 
-  function cleanup() {
+  function cleanup(useAbort = false) {
     if (stopped) return;
     stopped = true;
-    if (silenceTimer !== null) window.clearTimeout(silenceTimer);
-    if (autoCommitTimer !== null) window.clearTimeout(autoCommitTimer);
-    if (ampTimer !== null) window.clearInterval(ampTimer);
+    if (silenceTimer !== null) {
+      window.clearTimeout(silenceTimer);
+      silenceTimer = null;
+    }
+    if (autoCommitTimer !== null) {
+      window.clearTimeout(autoCommitTimer);
+      autoCommitTimer = null;
+    }
+    if (ampTimer !== null) {
+      window.clearInterval(ampTimer);
+      ampTimer = null;
+    }
     options.onAmplitude?.(0);
-    try {
-      recognition?.stop();
-    } catch {
-      // ignore
+    if (recognition) {
+      const activeRec = recognition;
+      recognition = null;
+      // Detach all event handlers BEFORE abort/stop so no trailing onresult/onend fires
+      activeRec.onresult = null;
+      activeRec.onerror = null;
+      activeRec.onend = null;
+      try {
+        if (useAbort) {
+          activeRec.abort();
+        } else {
+          activeRec.stop();
+        }
+      } catch {
+        // ignore
+      }
     }
     try {
       processor?.disconnect();
@@ -448,19 +517,14 @@ export async function startBrowserVoiceCapture(
 
   return {
     stop: async () => {
-      cleanup();
+      cleanup(false);
       return {
         transcript: `${finalTranscript} ${interimTranscript}`.trim(),
         audioBase64: buildAudioBase64(),
       };
     },
     abort: () => {
-      try {
-        recognition?.abort();
-      } catch {
-        // ignore
-      }
-      cleanup();
+      cleanup(true);
     },
   };
 }

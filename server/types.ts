@@ -7,6 +7,9 @@ export type GrievanceCategory =
   | 'Electricity'
   | 'Sanitation & Waste'
   | 'Streetlights'
+  | 'Roads & Potholes'
+  | 'Drainage & Sewer'
+  | 'General Civic Issue'
   | 'Roads & Drainage';
 
 export type GrievanceStatus =

@@ -21,6 +21,9 @@ const OFFICER_ROSTER: Record<GrievanceCategory, { prefix: string; officer: strin
   Electricity: { prefix: 'DC', officer: 'AE Vikram Singh (DISCOM)', slaHours: 12 },
   'Sanitation & Waste': { prefix: 'SW', officer: 'SI Mahesh Gowda (Sanitation)', slaHours: 24 },
   Streetlights: { prefix: 'SL', officer: 'Supervisor Kavita Deshmukh', slaHours: 72 },
+  'Roads & Potholes': { prefix: 'PW', officer: 'AE Pradeep Kulkarni (PWD)', slaHours: 96 },
+  'Drainage & Sewer': { prefix: 'DR', officer: 'JE Suresh Rathore (Drainage Board)', slaHours: 36 },
+  'General Civic Issue': { prefix: 'MC', officer: 'Ward Grievance Officer Sunita Verma', slaHours: 72 },
   'Roads & Drainage': { prefix: 'PW', officer: 'AE Pradeep Kulkarni (PWD)', slaHours: 96 },
 };
 
@@ -41,7 +44,8 @@ export function buildDispatchedGrievance(params: {
   const trackingId = generateTrackingId();
   const id = `grv_${crypto.randomBytes(6).toString('hex')}`;
 
-  const roster = OFFICER_ROSTER[params.extraction.category] ?? OFFICER_ROSTER['Water Supply'];
+  const roster =
+    OFFICER_ROSTER[params.extraction.category] ?? OFFICER_ROSTER['General Civic Issue'];
   const wardNum = (params.extraction.ward || 'W12').replace(/[^A-Z0-9]/gi, '').slice(0, 5).toUpperCase() || 'W12';
   const authorityRefCode = `${roster.prefix}-${wardNum}-${crypto.randomInt(1000, 9999)}`;
 

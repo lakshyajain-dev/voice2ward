@@ -34,7 +34,7 @@ export const DEPARTMENT_MAP: Record<GrievanceCategory, DepartmentRouting> = {
   },
   'Sanitation & Waste': {
     category: 'Sanitation & Waste',
-    department: 'Municipal Corporation (Sanitation Wing)',
+    department: 'Municipal Corporation - Sanitation Wing',
     departmentHi: 'नगर निगम (स्वच्छता प्रभाग)',
     authorityEndpoint: 'https://grievance.municipal.gov.in/api/v1/sanitation',
     authorityTitleEn: 'The Sanitary Inspector',
@@ -47,6 +47,30 @@ export const DEPARTMENT_MAP: Record<GrievanceCategory, DepartmentRouting> = {
     authorityEndpoint: 'https://grievance.municipal.gov.in/api/v1/streetlights',
     authorityTitleEn: 'The Executive Engineer (Streetlights)',
     authorityTitleHi: 'अधिशासी अभियंता (स्ट्रीटलाइट विभाग)',
+  },
+  'Roads & Potholes': {
+    category: 'Roads & Potholes',
+    department: 'Public Works Department (PWD)',
+    departmentHi: 'लोक निर्माण विभाग (PWD)',
+    authorityEndpoint: 'https://grievance.pwd.gov.in/api/v1/roads',
+    authorityTitleEn: 'The Assistant Engineer (Roads)',
+    authorityTitleHi: 'सहायक अभियंता (सड़क निर्माण)',
+  },
+  'Drainage & Sewer': {
+    category: 'Drainage & Sewer',
+    department: 'Municipal Drainage & Sewerage Board',
+    departmentHi: 'नगर जल निकासी एवं सीवरेज बोर्ड',
+    authorityEndpoint: 'https://grievance.municipal.gov.in/api/v1/drainage',
+    authorityTitleEn: 'The Executive Engineer (Drainage & Sewerage)',
+    authorityTitleHi: 'अधिशासी अभियंता (जल निकासी एवं सीवरेज)',
+  },
+  'General Civic Issue': {
+    category: 'General Civic Issue',
+    department: 'Municipal Corporation - Public Grievance Cell',
+    departmentHi: 'नगर निगम (जन शिकायत प्रकोष्ठ)',
+    authorityEndpoint: 'https://grievance.municipal.gov.in/api/v1/general',
+    authorityTitleEn: 'The Municipal Commissioner (Public Grievance Cell)',
+    authorityTitleHi: 'नगर आयुक्त (जन शिकायत प्रकोष्ठ)',
   },
   'Roads & Drainage': {
     category: 'Roads & Drainage',
@@ -184,58 +208,93 @@ export function isNoisyOrGarbledTranscript(raw: string): boolean {
   return meaningful.length < 2;
 }
 
-export function detectCategory(text: string, hintCategory?: GrievanceCategory): GrievanceCategory {
-  if (hintCategory && DEPARTMENT_MAP[hintCategory]) {
-    return hintCategory;
-  }
+export interface CategoryScoreOutcome {
+  category: GrievanceCategory | null;
+  score: number;
+}
 
+/**
+ * Multi-script keyword-scoring classifier (Devanagari + Hinglish + English)
+ * across all major Indian civic domains. Returns `{ category: null, score: 0 }`
+ * when no domain keywords appear (NEVER defaults to "Water Supply").
+ */
+export function classifyCivicCategory(text: string): CategoryScoreOutcome {
   const lower = text.toLowerCase();
 
-  // Score each category by domain keywords (Latin + Devanagari Hindi)
   const scores: Record<GrievanceCategory, number> = {
     'Water Supply': 0,
     Electricity: 0,
     'Sanitation & Waste': 0,
     Streetlights: 0,
+    'Roads & Potholes': 0,
+    'Drainage & Sewer': 0,
+    'General Civic Issue': 0,
     'Roads & Drainage': 0,
   };
 
-  const rules: Array<[GrievanceCategory, RegExp, number]> = [
-    [
-      'Water Supply',
-      /\b(paani|pani|water|pipeline|jal|tap|nal|tanker|ganda\s+paani|contaminated|sewage\s+mix|supply)\b|(पानी|पेयजल|जल|पाइपलाइन|पाइप|नल|टैंकर|गंदा\s*पानी|दूषित\s*पानी)/gi,
-      3,
-    ],
+  // Detect explicit streetlight context so "street light" / "गली की लाइट" routes to Streetlights, not Electricity
+  const hasStreetlightContext =
+    /\b(streetlight|street\s*light|khamba|khambhe|pole|lamp|bulb|road\s+light|gali\s+ki\s+light|light\s*pole)\b|(स्ट्रीटलाइट|स्ट्रीट\s*लाइट|खंभा|खम्भा|खंभे|बल्ब|गली\s*की\s*लाइट|सड़क\s*की\s*लाइट)/i.test(
+      text,
+    );
+
+  // Exclude "waterlogging" from triggering Water Supply (it belongs to Drainage & Sewer!)
+  const textWithoutWaterlogging = lower.replace(/\bwater\s*logg(?:ing|ed)\b/gi, ' ');
+
+  const rules: Array<[GrievanceCategory, RegExp, number, string?]> = [
     [
       'Streetlights',
-      /\b(streetlight|street\s*light|khamba|pole|lamp|dark\s+road|andhera|light\s*pole)\b|(स्ट्रीटलाइट|स्ट्रीट\s*लाइट|खंभा|खम्भा|अंधेरा|अँधेरा|सड़क\s*की\s*लाइट)/gi,
-      4,
+      /\b(streetlight|street\s*light|khamba|khambhe|pole|lamp|bulb|road\s+light|gali\s+ki\s+light|dark\s+road|light\s*pole)\b|(स्ट्रीटलाइट|स्ट्रीट\s*लाइट|खंभा|खम्भा|खंभे|बल्ब|गली\s*की\s*लाइट|सड़क\s*की\s*लाइट)/gi,
+      5,
     ],
     [
       'Electricity',
-      /\b(bijli|electricity|power\s*cut|light\s+nahi|transformer|current|voltage|outage|meter|discom|wire)\b|(बिजली|विद्युत|ट्रांसफार्मर|पावर\s*कट|लाइट\s*नहीं|लाइट\s*गई|करंट|वोल्टेज|तार)/gi,
-      3,
+      /\b(bijli|bijlee|electricity|power\s*cut|power\s*outage|power|current|transformer|voltage|blackout|outage|meter|discom|wire|wires|light\s+nahi|light\s+gayi|no\s+power)\b|(बिजली|विद्युत|ट्रांसफार्मर|पावर\s*कट|पावर|वोल्टेज|करंट|तार|मीटर|लाइट\s*नहीं|लाइट\s*गई|लाइट\s*कटी)/gi,
+      4,
     ],
     [
       'Sanitation & Waste',
-      /\b(kachra|garbage|waste|trash|dustbin|safai|sweeper|badboo|smell|stray|drain\s+waste|dump)\b|(कचरा|कूड़ा|कूड़ा|सफाई|सफ़ाई|गंदगी|बदबू|कूड़ेदान|डस्टबिन|झाड़ू)/gi,
-      3,
+      /\b(kachra|kachre|kooda|kuda|garbage|trash|waste|dustbin|safai|sweeper|badboo|badbu|smell|stink|dump|litter|rubbish)\b|(कचरा|कचरे|कूड़ा|कूड़ा|सफाई|सफ़ाई|गंदगी|बदबू|कूड़ेदान|डस्टबिन|झाड़ू)/gi,
+      4,
     ],
     [
-      'Roads & Drainage',
-      /\b(sadak|road|pothole|gaddha|nali|drain|drainage|waterlogging|manhole|footpath|broken\s+road)\b|(सड़क|सड़क|नाली|नाला|गड्ढा|गड्ढे|जलभराव|मेनहोल|फुटपाथ|टूटी\s*सड़क)/gi,
-      3,
+      'Drainage & Sewer',
+      /\b(nali|naali|nala|naala|drain|drainage|sewer|sewage|gutter|manhole|overflow|waterlogging|water\s*logged|choked)\b|(नाली|नाला|सीवर|सीवरेज|गटर|मेनहोल|जलभराव|जाम\s*नाली|गंदा\s*नाला)/gi,
+      4,
+    ],
+    [
+      'Roads & Potholes',
+      /\b(sadak|road|pothole|potholes|gaddha|gaddhe|broken\s+road|footpath|bridge|asphalt|pavement|damaged\s+road|highway)\b|(सड़क|सड़क|रोड|गड्ढा|गड्ढे|टूटी\s*सड़क|फुटपाथ|पुल)/gi,
+      4,
+    ],
+    [
+      'Water Supply',
+      /\b(paani|pani|drinking\s+water|water\s+supply|dirty\s+water|contaminated\s+water|no\s+water|water\s+leak|water\s+pipe|water|jal|tap|nal|pipeline|tanker|ganda\s+paani)\b|(गंदा\s*पानी|दूषित\s*पानी|पानी|पेयजल|जल\s*आपूर्ति|जल|नल|पाइपलाइन|पाइप|टैंकर)/gi,
+      4,
+      textWithoutWaterlogging,
     ],
   ];
 
-  for (const [cat, regex, weight] of rules) {
-    const matches = lower.match(regex);
+  for (const [cat, regex, weight, sourceOverride] of rules) {
+    const haystack = sourceOverride ?? lower;
+    const matches = haystack.match(regex);
     if (matches) {
       scores[cat] += matches.length * weight;
     }
   }
 
-  let best: GrievanceCategory = 'Roads & Drainage';
+  // Standalone "light" / "लाइट" / "अंधेरा" counts for Electricity only when NOT a streetlight issue
+  if (!hasStreetlightContext) {
+    const bareLight = lower.match(/\b(light|cut)\b|(लाइट|अंधेरा|अँधेरा)/gi);
+    if (bareLight) {
+      scores.Electricity += bareLight.length * 2;
+    }
+  } else {
+    // Boost Streetlights over Electricity when explicit streetlight terms exist
+    scores.Streetlights += 3;
+  }
+
+  let best: GrievanceCategory | null = null;
   let bestScore = 0;
   for (const [cat, score] of Object.entries(scores) as Array<[GrievanceCategory, number]>) {
     if (score > bestScore) {
@@ -243,7 +302,24 @@ export function detectCategory(text: string, hintCategory?: GrievanceCategory): 
       best = cat;
     }
   }
-  return bestScore > 0 ? best : 'Water Supply';
+
+  return { category: best, score: bestScore };
+}
+
+/**
+ * Classifies a transcript into the right Indian municipal category.
+ * Always scores explicit spoken keywords FIRST so a new spoken problem ALWAYS
+ * overrides any stale `hintCategory`. Falls back to `General Civic Issue` (NEVER Water Supply).
+ */
+export function detectCategory(text: string, hintCategory?: GrievanceCategory): GrievanceCategory {
+  const scored = classifyCivicCategory(text);
+  if (scored.category && scored.score > 0) {
+    return scored.category;
+  }
+  if (hintCategory && DEPARTMENT_MAP[hintCategory]) {
+    return hintCategory;
+  }
+  return 'General Civic Issue';
 }
 
 export function extractNameFromSpeech(text: string): string | undefined {
@@ -549,12 +625,25 @@ function buildIssueSummary(
         en: `Non-functional streetlights reported at ${locText}${durEn}, creating unsafe dark conditions for commuters at night.`,
         hi: `${locTextHi} में${durHi} स्ट्रीटलाइट बंद होने के कारण रात में आवागमन असुरक्षित हो गया है।`,
       };
-    case 'Roads & Drainage':
-    default:
+    case 'Drainage & Sewer':
       return {
-        en: `Damaged road / blocked drainage reported at ${locText}${durEn}, causing commuter hazard and waterlogging.`,
-        hi: `${locTextHi} में${durHi} क्षतिग्रस्त सड़क / बंद नाली की समस्या है, जिससे आवागमन में कठिनाई हो रही है।`,
+        en: `Blocked drainage / overflowing sewer line reported at ${locText}${durEn}, causing unhygienic waterlogging and commuter hazard.`,
+        hi: `${locTextHi} में${durHi} बंद नाली / सीवर ओवरफ़्लो और जलभराव की समस्या है, जिससे स्थानीय निवासियों को भारी परेशानी हो रही है।`,
       };
+    case 'Roads & Potholes':
+    case 'Roads & Drainage':
+      return {
+        en: `Damaged road surface and hazardous potholes reported at ${locText}${durEn}, risking accidents and obstructing daily traffic.`,
+        hi: `${locTextHi} में${durHi} क्षतिग्रस्त सड़क और गहरे गड्ढों की समस्या है, जिससे आवागमन में कठिनाई और दुर्घटना का खतरा बना हुआ है।`,
+      };
+    case 'General Civic Issue':
+    default: {
+      const exactDetail = cleaned.trim() || 'A civic grievance requiring municipal inspection';
+      return {
+        en: `Civic issue reported at ${locText}${durEn}: "${exactDetail}". Immediate municipal inspection and redressal are requested.`,
+        hi: `${locTextHi} में${durHi} नागरिक समस्या दर्ज की गई है: "${exactDetail}"। कृपया शीघ्र स्थलीय जांच कर समाधान सुनिश्चित करें।`,
+      };
+    }
   }
 }
 

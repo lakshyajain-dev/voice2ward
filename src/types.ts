@@ -11,6 +11,9 @@ export type GrievanceCategory =
   | 'Electricity'
   | 'Sanitation & Waste'
   | 'Streetlights'
+  | 'Roads & Potholes'
+  | 'Drainage & Sewer'
+  | 'General Civic Issue'
   | 'Roads & Drainage';
 
 export type GrievanceStatus =
@@ -82,6 +85,7 @@ export type DialogueEmotion =
   | 'clarifying';
 export type UiActionType =
   | 'NONE'
+  | 'END_CALL'
   | 'REQUEST_GPS'
   | 'SEARCH_MAP'
   | 'OPEN_REVIEW_CARD'
@@ -154,6 +158,7 @@ export interface ConversationDraftState {
   pendingEditField?: 'location' | 'name' | 'problem' | null;
   extraction?: ExtractionResult | null;
   lastDispatchedTrackingId?: string | null;
+  completedActions?: string[];
 }
 
 export interface ConversationMessage {
@@ -167,6 +172,7 @@ export interface ConversationMessage {
 }
 
 export interface ConversationTurnResponse {
+  turn_id: string;
   spoken_reply: string;
   display_reply: string;
   emotion: DialogueEmotion;

@@ -105,7 +105,7 @@ Task:
 1. Clean Indian conversational fillers (arre, bhaiya, uhh, matlab) and resolve mid-sentence self-corrections (e.g. "Sector 4... nahi nahi, Sector 5" -> keep ONLY "Sector 5").
 2. Extract structured civic complaint fields. If NO location is present in speech AND no saved profile address AND no GPS override exists, set location_missing to true and location to "".
 3. Scrub angry/frustrated language into polite, formal Indian municipal letters in BOTH English and Devanagari Hindi.
-4. Classify into one of: "Water Supply", "Electricity", "Sanitation & Waste", "Streetlights", "Roads & Drainage".`,
+4. Classify accurately into one of: "Water Supply", "Electricity", "Sanitation & Waste", "Streetlights", "Roads & Potholes", "Drainage & Sewer", or "General Civic Issue". NEVER default non-water complaints to "Water Supply"; use "General Civic Issue" for stray animals, noise, parks, fallen trees, encroachment, or other civic issues while preserving the citizen's exact description.`,
       config: {
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         systemInstruction:

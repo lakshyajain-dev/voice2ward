@@ -20,6 +20,7 @@ RUN npm install --omit=dev --legacy-peer-deps && npm install tsx --no-save --leg
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server ./server
+COPY --from=builder /app/shared ./shared
 COPY --from=builder /app/server.ts ./server.ts
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder /app/.env.example ./.env.example
